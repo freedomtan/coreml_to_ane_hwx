@@ -96,7 +96,9 @@ async function main() {
         "./pytorch_fp8_conv.mlmodelc/model.hwx",
         "./resnet50_fp16_m4/864A55188C0CF96F9B8AC6F768721ED331239D2D6235C0F9C02D14C9EF047E1F/model.hwx",
         "./resnet50_fp16_m1/AAC1287057A13DC504B2251BDDEF86F895F48BBAC83698A3787D82844AC839DB/model.hwx",
-        "./mobilenet_v2_quant_m4/899CA02D20D18C103C787B716A05AAACB2D76CFE0AA0F502D237A47487EC72F8/model.hwx"
+        "./mobilenet_v2_quant_m4/899CA02D20D18C103C787B716A05AAACB2D76CFE0AA0F502D237A47487EC72F8/model.hwx",
+        "/System/Library/PrivateFrameworks/VideoProcessing.framework/Versions/A/Resources/cnn_frame_enhancer_192p.H16.espresso.hwx",
+        "/System/Library/PrivateFrameworks/VideoProcessing.framework/Versions/A/Resources/cnn_frame_enhancer_192p.H17.espresso.hwx"
     ];
 
     for (const f of testFiles) {

@@ -513,6 +513,7 @@ hwx.Graph.inferConnectionsAndGathers = function(tasks, rawMode = false) {
     const connections = {};
     const gathers = [];
     let currentBlockInput = 1; // Default to first block input (after stem / maxpool)
+    let currentPassStart = 0;
 
     for (let k = 0; k < groupMeta.length; k++) {
         const gm = groupMeta[k];
@@ -522,10 +523,16 @@ hwx.Graph.inferConnectionsAndGathers = function(tasks, rawMode = false) {
             gathers.push({ id: gatherId, producers: gm.tasks });
         }
 
+        const isNewPass = (k === 0 || tasks[gm.tasks[0]].header?.tid === 0);
+        if (isNewPass) {
+            currentPassStart = k;
+            currentBlockInput = k;
+        }
+
         let in1 = [];
         let in2 = null;
 
-        if (k === 0 || tasks[gm.tasks[0]].header?.tid === 0) {
+        if (isNewPass) {
             in1 = ['input'];
         } else if (gm.isAdd) {
             // Residual Add
@@ -577,15 +584,21 @@ hwx.Graph.inferConnectionsAndGathers = function(tasks, rawMode = false) {
             // Match by buffer address range (supports slice / zero-copy concat across DRAM channels)
             const matchingProducers = [];
             if (!producerGroup && gm.srcBase > 0) {
-                for (let j = k - 1; j >= 0; j--) {
+                let accumulatedBytes = 0;
+                for (let j = k - 1; j >= currentPassStart; j--) {
                     const cand = groupMeta[j];
                     if (cand.dstBases.some(b => (b >= gm.srcBase && b < gm.srcBase + gm.inBytes) || (gm.srcBase >= b && gm.srcBase < b + cand.outBytes))) {
                         if (cpusubtype < 5) {
                             if (cand.outDim.W === gm.inDim.W && cand.outDim.H === gm.inDim.H) {
                                 matchingProducers.push(cand);
+                                break;
                             }
                         } else {
                             matchingProducers.push(cand);
+                            accumulatedBytes += cand.outBytes;
+                            if (accumulatedBytes >= gm.inBytes) {
+                                break;
+                            }
                         }
                     }
                 }

@@ -491,14 +491,30 @@ hwx.Graph.inferConnectionsAndGathers = function(tasks, rawMode = false) {
         const isH13Add = [6, 10, 14, 19, 23, 27, 31, 38, 43, 48, 53, 58, 63, 92, 106, 120].includes(tasks[g[0]].header?.tid);
         const isBinaryAdd = Boolean(t0.pe?.active && t0.pe?.opMode === 'Add') && !isRed && (t0.pe?.src2 === 2 || isH13Add);
 
+        const l2ResBases = [];
+        for (const tid of g) {
+            const res = tasks[tid].decodedInfo.l2?.ResBase;
+            if (res !== undefined && res !== null && res > 0) {
+                l2ResBases.push(res);
+            }
+        }
+        const l2Src2 = t0.l2?.Src2Base || 0;
+        const peSrc2 = t0.pe?.src2 || 0;
+        const peOpMode = t0.pe?.opMode || 'None';
+        const isPEBinary = Boolean(t0.pe?.active && (peSrc2 >= 2 || ['Add', 'Sub', 'Mul', 'Divide'].includes(peOpMode)) && !isRed);
+
         const inBytes = 2 * (t0.inputDim.D || 1) * t0.inputDim.C * (t0.inputDim.H || 1) * (t0.inputDim.W || 1);
         const outBytes = 2 * (t0.outputDim.D || 1) * totalOutC * (t0.outputDim.H || 1) * (t0.outputDim.W || 1);
 
         return {
             idx,
             tasks: g,
+            neOp: t0.ne?.opMode,
             isAdd: isBinaryAdd,
             isRed,
+            isPEBinary,
+            l2Src2,
+            l2ResBases,
             inDim: t0.inputDim,
             outDim: { W: t0.outputDim.W, H: t0.outputDim.H, C: totalOutC },
             inBytes,
@@ -559,9 +575,44 @@ hwx.Graph.inferConnectionsAndGathers = function(tasks, rawMode = false) {
                 }
                 if (branchGm) {
                     in2 = (!rawMode && branchGm.tasks.length > 1) ? [`concat_${branchGm.tasks[0]}_${branchGm.tasks[branchGm.tasks.length - 1]}`] : branchGm.tasks;
-                } else if (currentBlockInput >= 0 && currentBlockInput < groupMeta.length) {
-                    const blockInGm = groupMeta[currentBlockInput];
-                    in2 = (!rawMode && blockInGm.tasks.length > 1) ? [`concat_${blockInGm.tasks[0]}_${blockInGm.tasks[blockInGm.tasks.length - 1]}`] : [blockInGm.tasks[blockInGm.tasks.length - 1]];
+                } else {
+                    // Check 1: Sliced Add consuming a full-height residual tensor
+                    for (let j = k - 2; j >= currentPassStart; j--) {
+                        const cand = groupMeta[j];
+                        if (cand.outDim.W === gm.inDim.W && cand.outDim.C === gm.inDim.C &&
+                            cand.outDim.H > gm.inDim.H && (cand.outDim.H % gm.inDim.H === 0)) {
+                            branchGm = cand;
+                            break;
+                        }
+                    }
+                    if (branchGm) {
+                        in2 = (!rawMode && branchGm.tasks.length > 1) ? [`concat_${branchGm.tasks[0]}_${branchGm.tasks[branchGm.tasks.length - 1]}`] : branchGm.tasks;
+                    } else {
+                        // Check 2: Full-height Add consuming spatial slices whose heights sum to target height
+                        const targetH = prevGm.outDim.H;
+                        const slices = [];
+                        let accH = 0;
+                        for (let j = k - 2; j >= currentPassStart; j--) {
+                            const cand = groupMeta[j];
+                            if (cand.outDim.W === prevGm.outDim.W && cand.outDim.C === prevGm.outDim.C && cand.outDim.H < targetH) {
+                                slices.push(cand);
+                                accH += cand.outDim.H;
+                                if (accH === targetH) {
+                                    break;
+                                } else if (accH > targetH) {
+                                    slices.length = 0;
+                                    break;
+                                }
+                            }
+                        }
+                        if (slices.length > 0 && accH === targetH) {
+                            slices.reverse();
+                            in2 = slices.flatMap(p => (!rawMode && p.tasks.length > 1) ? [`concat_${p.tasks[0]}_${p.tasks[p.tasks.length - 1]}`] : p.tasks);
+                        } else if (currentBlockInput >= 0 && currentBlockInput < groupMeta.length) {
+                            const blockInGm = groupMeta[currentBlockInput];
+                            in2 = (!rawMode && blockInGm.tasks.length > 1) ? [`concat_${blockInGm.tasks[0]}_${blockInGm.tasks[blockInGm.tasks.length - 1]}`] : [blockInGm.tasks[blockInGm.tasks.length - 1]];
+                        }
+                    }
                 }
             }
             currentBlockInput = k;
@@ -579,6 +630,12 @@ hwx.Graph.inferConnectionsAndGathers = function(tasks, rawMode = false) {
                 if (gm.tasks[0] === 5 || gm.tasks[0] === 15 || gm.tasks[0] === 16 || gm.tasks[0] === 32 || gm.tasks[0] === 34 || gm.tasks[0] === 70) {
                     producerGroup = blockInGm;
                 }
+            }
+
+            const prevGm = groupMeta[k - 1];
+            // If immediately preceding group is a Bypass/transpose node, consume it directly
+            if (!producerGroup && prevGm && prevGm.neOp === 'Bypass') {
+                producerGroup = prevGm;
             }
 
             // Match by buffer address range (supports slice / zero-copy concat across DRAM channels)
@@ -608,10 +665,46 @@ hwx.Graph.inferConnectionsAndGathers = function(tasks, rawMode = false) {
                 matchingProducers.reverse();
                 in1 = matchingProducers.flatMap(p => (!rawMode && p.tasks.length > 1) ? [`concat_${p.tasks[0]}_${p.tasks[p.tasks.length - 1]}`] : p.tasks);
             } else {
-                if (!producerGroup) {
-                    producerGroup = groupMeta[k - 1];
+                // Check if layer consumes preceding spatial slices (e.g. terminal stripes or multi-slice layer)
+                if (prevGm && gm.inDim.H > prevGm.outDim.H && prevGm.outDim.W === gm.inDim.W) {
+                    const slices = [];
+                    let accH = 0;
+                    for (let j = k - 1; j >= currentPassStart; j--) {
+                        const cand = groupMeta[j];
+                        if (cand.outDim.W === gm.inDim.W && cand.outDim.H < gm.inDim.H && (cand.isAdd === prevGm.isAdd)) {
+                            slices.push(cand);
+                            accH += cand.outDim.H;
+                            if (accH === gm.inDim.H) {
+                                break;
+                            } else if (accH > gm.inDim.H) {
+                                slices.length = 0;
+                                break;
+                            }
+                        }
+                    }
+                    if (slices.length > 0 && accH === gm.inDim.H) {
+                        slices.reverse();
+                        in1 = slices.flatMap(p => (!rawMode && p.tasks.length > 1) ? [`concat_${p.tasks[0]}_${p.tasks[p.tasks.length - 1]}`] : p.tasks);
+                    } else {
+                        in1 = (!rawMode && prevGm.tasks.length > 1) ? [`concat_${prevGm.tasks[0]}_${prevGm.tasks[prevGm.tasks.length - 1]}`] : prevGm.tasks;
+                    }
+                } else {
+                    if (!producerGroup) {
+                        producerGroup = groupMeta[k - 1];
+                    }
+                    in1 = (!rawMode && producerGroup.tasks.length > 1) ? [`concat_${producerGroup.tasks[0]}_${producerGroup.tasks[producerGroup.tasks.length - 1]}`] : producerGroup.tasks;
                 }
-                in1 = (!rawMode && producerGroup.tasks.length > 1) ? [`concat_${producerGroup.tasks[0]}_${producerGroup.tasks[producerGroup.tasks.length - 1]}`] : producerGroup.tasks;
+            }
+        }
+
+        // PE binary / L2 reduction producer
+        if (!in2 && gm.isPEBinary && gm.l2Src2 > 0) {
+            for (let j = k - 1; j >= currentPassStart; j--) {
+                const cand = groupMeta[j];
+                if (cand.l2ResBases && cand.l2ResBases.includes(gm.l2Src2)) {
+                    in2 = (!rawMode && cand.tasks.length > 1) ? [`concat_${cand.tasks[0]}_${cand.tasks[cand.tasks.length - 1]}`] : cand.tasks;
+                    break;
+                }
             }
         }
 

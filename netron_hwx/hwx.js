@@ -333,15 +333,22 @@ hwx.Graph = class {
             } else if (isLinear) {
                 opName = 'Linear';
                 category = 'Layer';
-            } else if (isBypass) {
-                opName = 'Reshape';
-                category = 'Transform';
             } else if (isAdd) {
                 opName = 'Add';
                 category = 'Math';
             } else if (d.pe && d.pe.active && d.pe.opMode && d.pe.opMode !== 'None') {
+                // A genuinely active PE op (Add/Mul/Max/Min/...) takes priority
+                // over isBypass below: NE.opMode === 'Bypass' only means the
+                // NE side of this task is a passthrough, not that the whole
+                // task is -- the PE can still be doing real binary math on it
+                // in the same task descriptor (see the cnn_frame_enhancer
+                // fixture, where tasks like this were previously mislabeled
+                // "Reshape" despite PE Config showing Op=Add/Mul).
                 opName = d.pe.opMode;
                 category = 'Math';
+            } else if (isBypass) {
+                opName = 'Reshape';
+                category = 'Transform';
             } else if (d.ne) {
                 const mode = d.ne.opMode;
                 if (mode === 'Conv' || mode.startsWith('OptConv')) {
@@ -706,6 +713,19 @@ hwx.Graph.inferConnectionsAndGathers = function(tasks, rawMode = false) {
                     break;
                 }
             }
+        }
+
+        // Guard: a resolved in2 that is identical to in1 isn't a real second
+        // operand -- it means the producer-search heuristic (e.g. the L2
+        // Src2Base match above) latched onto the same upstream task as in1,
+        // most likely because a stale/inherited register value (persisting
+        // from an earlier task, per the virtual-register-state model this
+        // hardware uses) was mistaken for a live second-operand address.
+        // Showing a node consuming its own producer as both inputs is never
+        // meaningful in the DAG view, so drop it rather than render a bogus
+        // self-loop-looking edge.
+        if (in2 && in1.length === in2.length && in1.every((v, idx) => v === in2[idx])) {
+            in2 = null;
         }
 
         for (const t of gm.tasks) {

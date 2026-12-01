@@ -2997,6 +2997,9 @@ printf("        TSR: %d TDE: %d\n", m4h->ctrl_flags.tsr, m4h->ctrl_flags.tde);
       report_hwx_state_json(&state);
     } else {
       report_hwx_state(&state, dump_reg_blocks);
+      if (dump_reg_blocks) {
+        print_kerneldmasrc_h16(&state);
+      }
     }
 
     uint32_t size_bytes = m4h->task_size * 4;

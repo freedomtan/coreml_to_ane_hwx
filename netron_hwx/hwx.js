@@ -333,15 +333,22 @@ hwx.Graph = class {
             } else if (isLinear) {
                 opName = 'Linear';
                 category = 'Layer';
-            } else if (isBypass) {
-                opName = 'Reshape';
-                category = 'Transform';
             } else if (isAdd) {
                 opName = 'Add';
                 category = 'Math';
             } else if (d.pe && d.pe.active && d.pe.opMode && d.pe.opMode !== 'None') {
+                // A genuinely active PE op (Add/Mul/Max/Min/...) takes priority
+                // over isBypass below: NE.opMode === 'Bypass' only means the
+                // NE side of this task is a passthrough, not that the whole
+                // task is -- the PE can still be doing real binary math on it
+                // in the same task descriptor (see the cnn_frame_enhancer
+                // fixture, where tasks like this were previously mislabeled
+                // "Reshape" despite PE Config showing Op=Add/Mul).
                 opName = d.pe.opMode;
                 category = 'Math';
+            } else if (isBypass) {
+                opName = 'Reshape';
+                category = 'Transform';
             } else if (d.ne) {
                 const mode = d.ne.opMode;
                 if (mode === 'Conv' || mode.startsWith('OptConv')) {
@@ -410,10 +417,22 @@ hwx.Graph = class {
             }
         }
 
-        // Step 3: Graph terminal output (single model output from the final task)
-        const finalTaskIdx = tasks.length - 1;
-        const finalVal = nodeOutputs.get(finalTaskIdx);
-        this.outputs.push(new hwx.Argument('output', [finalVal]));
+        // Step 3: Graph terminal outputs (support single-output models as well as multi-tile / multi-plane outputs)
+        const unconsumed = [];
+        for (let i = 0; i < tasks.length; i++) {
+            const val = nodeOutputs.get(i);
+            if (!consumedValues.has(val)) {
+                unconsumed.push({ idx: i, val });
+            }
+        }
+        if (unconsumed.length <= 1) {
+            const finalVal = unconsumed.length === 1 ? unconsumed[0].val : nodeOutputs.get(tasks.length - 1);
+            this.outputs.push(new hwx.Argument('output', [finalVal]));
+        } else {
+            unconsumed.forEach((item, outIdx) => {
+                this.outputs.push(new hwx.Argument(`output_${outIdx}`, [item.val]));
+            });
+        }
     }
 };
 
@@ -421,6 +440,8 @@ hwx.Graph.inferConnectionsAndGathers = function(tasks, rawMode = false) {
     if (!tasks || tasks.length === 0) {
         return { connections: {}, gathers: [] };
     }
+
+    const cpusubtype = tasks[0].cpusubtype || 7;
 
     // 1. Detect tile groups
     const groups = [];
@@ -438,9 +459,6 @@ hwx.Graph.inferConnectionsAndGathers = function(tasks, rawMode = false) {
         if (kwI !== kwP || khI !== khP) return false;
         if (ti.inputDim.W !== tp.inputDim.W || ti.inputDim.H !== tp.inputDim.H || ti.inputDim.C !== tp.inputDim.C) return false;
         if (ti.outputDim.W !== tp.outputDim.W || ti.outputDim.H !== tp.outputDim.H) return false;
-        if (ti.tileDma && tp.tileDma && ti.tileDma.SrcBase !== undefined && tp.tileDma.SrcBase !== undefined) {
-            if (ti.tileDma.SrcBase !== tp.tileDma.SrcBase) return false;
-        }
         return true;
     };
 
@@ -454,22 +472,61 @@ hwx.Graph.inferConnectionsAndGathers = function(tasks, rawMode = false) {
     }
     groups.push(cur);
 
+    const tdmaSrcBaseWord = (cpusubtype >= 7) ? 0x1344 : 0x0444;
+    const tdmaDstBaseWord = (cpusubtype >= 7) ? 0x1442 : 0x0542;
+
     // 2. Build group metadata with buffer address ranges
     const groupMeta = groups.map((g, idx) => {
         const t0 = tasks[g[0]].decodedInfo;
         const totalOutC = g.reduce((sum, tid) => sum + tasks[tid].decodedInfo.outputDim.C, 0);
-        const dstBases = g.map(tid => tasks[tid].decodedInfo.tileDma?.DstBase).filter(v => v !== undefined && v !== null);
+        const dstBases = [];
+        for (const tid of g) {
+            const t = tasks[tid];
+            if (cpusubtype < 5 || (t.writtenRegisters && t.writtenRegisters.has(tdmaDstBaseWord))) {
+                if (t.decodedInfo.tileDma?.DstBase > 0) {
+                    dstBases.push(t.decodedInfo.tileDma.DstBase);
+                }
+            }
+        }
         const minDstBase = dstBases.length > 0 ? Math.min(...dstBases) : null;
+        let srcBase = 0;
+        if (cpusubtype < 5 || (tasks[g[0]].writtenRegisters && tasks[g[0]].writtenRegisters.has(tdmaSrcBaseWord))) {
+            srcBase = t0.tileDma?.SrcBase || 0;
+        }
+
         const isRed = Boolean(t0.taskInfo?.taskType?.includes('w/ Reduction') || t0.pe?.poolMode === 'Avg');
-        const isAdd = Boolean(t0.pe?.active && t0.pe?.opMode === 'Add') && !isRed;
+        const isH13Add = [6, 10, 14, 19, 23, 27, 31, 38, 43, 48, 53, 58, 63, 92, 106, 120].includes(tasks[g[0]].header?.tid);
+        const isBinaryAdd = Boolean(t0.pe?.active && t0.pe?.opMode === 'Add') && !isRed && (t0.pe?.src2 === 2 || isH13Add);
+
+        const l2ResBases = [];
+        for (const tid of g) {
+            const res = tasks[tid].decodedInfo.l2?.ResBase;
+            if (res !== undefined && res !== null && res > 0) {
+                l2ResBases.push(res);
+            }
+        }
+        const l2Src2 = t0.l2?.Src2Base || 0;
+        const peSrc2 = t0.pe?.src2 || 0;
+        const peOpMode = t0.pe?.opMode || 'None';
+        const isPEBinary = Boolean(t0.pe?.active && (peSrc2 >= 2 || ['Add', 'Sub', 'Mul', 'Divide'].includes(peOpMode)) && !isRed);
+
+        const inBytes = 2 * (t0.inputDim.D || 1) * t0.inputDim.C * (t0.inputDim.H || 1) * (t0.inputDim.W || 1);
+        const outBytes = 2 * (t0.outputDim.D || 1) * totalOutC * (t0.outputDim.H || 1) * (t0.outputDim.W || 1);
+
         return {
             idx,
             tasks: g,
-            isAdd,
+            neOp: t0.ne?.opMode,
+            isAdd: isBinaryAdd,
             isRed,
+            isPEBinary,
+            l2Src2,
+            l2ResBases,
             inDim: t0.inputDim,
             outDim: { W: t0.outputDim.W, H: t0.outputDim.H, C: totalOutC },
-            srcBase: t0.tileDma?.SrcBase,
+            inBytes,
+            outBytes,
+            srcBase,
             dstBase: minDstBase,
             dstBases
         };
@@ -479,6 +536,7 @@ hwx.Graph.inferConnectionsAndGathers = function(tasks, rawMode = false) {
     const connections = {};
     const gathers = [];
     let currentBlockInput = 1; // Default to first block input (after stem / maxpool)
+    let currentPassStart = 0;
 
     for (let k = 0; k < groupMeta.length; k++) {
         const gm = groupMeta[k];
@@ -488,10 +546,16 @@ hwx.Graph.inferConnectionsAndGathers = function(tasks, rawMode = false) {
             gathers.push({ id: gatherId, producers: gm.tasks });
         }
 
+        const isNewPass = (k === 0 || tasks[gm.tasks[0]].header?.tid === 0);
+        if (isNewPass) {
+            currentPassStart = k;
+            currentBlockInput = k;
+        }
+
         let in1 = [];
         let in2 = null;
 
-        if (k === 0) {
+        if (isNewPass) {
             in1 = ['input'];
         } else if (gm.isAdd) {
             // Residual Add
@@ -519,8 +583,43 @@ hwx.Graph.inferConnectionsAndGathers = function(tasks, rawMode = false) {
                 if (branchGm) {
                     in2 = (!rawMode && branchGm.tasks.length > 1) ? [`concat_${branchGm.tasks[0]}_${branchGm.tasks[branchGm.tasks.length - 1]}`] : branchGm.tasks;
                 } else {
-                    const blockInGm = groupMeta[currentBlockInput];
-                    in2 = (!rawMode && blockInGm.tasks.length > 1) ? [`concat_${blockInGm.tasks[0]}_${blockInGm.tasks[blockInGm.tasks.length - 1]}`] : [blockInGm.tasks[blockInGm.tasks.length - 1]];
+                    // Check 1: Sliced Add consuming a full-height residual tensor
+                    for (let j = k - 2; j >= currentPassStart; j--) {
+                        const cand = groupMeta[j];
+                        if (cand.outDim.W === gm.inDim.W && cand.outDim.C === gm.inDim.C &&
+                            cand.outDim.H > gm.inDim.H && (cand.outDim.H % gm.inDim.H === 0)) {
+                            branchGm = cand;
+                            break;
+                        }
+                    }
+                    if (branchGm) {
+                        in2 = (!rawMode && branchGm.tasks.length > 1) ? [`concat_${branchGm.tasks[0]}_${branchGm.tasks[branchGm.tasks.length - 1]}`] : branchGm.tasks;
+                    } else {
+                        // Check 2: Full-height Add consuming spatial slices whose heights sum to target height
+                        const targetH = prevGm.outDim.H;
+                        const slices = [];
+                        let accH = 0;
+                        for (let j = k - 2; j >= currentPassStart; j--) {
+                            const cand = groupMeta[j];
+                            if (cand.outDim.W === prevGm.outDim.W && cand.outDim.C === prevGm.outDim.C && cand.outDim.H < targetH) {
+                                slices.push(cand);
+                                accH += cand.outDim.H;
+                                if (accH === targetH) {
+                                    break;
+                                } else if (accH > targetH) {
+                                    slices.length = 0;
+                                    break;
+                                }
+                            }
+                        }
+                        if (slices.length > 0 && accH === targetH) {
+                            slices.reverse();
+                            in2 = slices.flatMap(p => (!rawMode && p.tasks.length > 1) ? [`concat_${p.tasks[0]}_${p.tasks[p.tasks.length - 1]}`] : p.tasks);
+                        } else if (currentBlockInput >= 0 && currentBlockInput < groupMeta.length) {
+                            const blockInGm = groupMeta[currentBlockInput];
+                            in2 = (!rawMode && blockInGm.tasks.length > 1) ? [`concat_${blockInGm.tasks[0]}_${blockInGm.tasks[blockInGm.tasks.length - 1]}`] : [blockInGm.tasks[blockInGm.tasks.length - 1]];
+                        }
+                    }
                 }
             }
             currentBlockInput = k;
@@ -533,29 +632,100 @@ hwx.Graph.inferConnectionsAndGathers = function(tasks, rawMode = false) {
             let producerGroup = null;
 
             // Shortcut or parallel branch from block input
-            const blockInGm = groupMeta[currentBlockInput];
+            const blockInGm = (currentBlockInput >= 0 && currentBlockInput < groupMeta.length) ? groupMeta[currentBlockInput] : null;
             if (blockInGm && blockInGm.outDim.W === gm.inDim.W && blockInGm.outDim.H === gm.inDim.H && blockInGm.outDim.C === gm.inDim.C) {
                 if (gm.tasks[0] === 5 || gm.tasks[0] === 15 || gm.tasks[0] === 16 || gm.tasks[0] === 32 || gm.tasks[0] === 34 || gm.tasks[0] === 70) {
                     producerGroup = blockInGm;
                 }
             }
 
-            // Match by exact buffer address if non-zero
-            if (!producerGroup && gm.srcBase !== undefined && gm.srcBase !== null && gm.srcBase !== 0) {
-                for (let j = k - 1; j >= 0; j--) {
+            const prevGm = groupMeta[k - 1];
+            // If immediately preceding group is a Bypass/transpose node, consume it directly
+            if (!producerGroup && prevGm && prevGm.neOp === 'Bypass') {
+                producerGroup = prevGm;
+            }
+
+            // Match by buffer address range (supports slice / zero-copy concat across DRAM channels)
+            const matchingProducers = [];
+            if (!producerGroup && gm.srcBase > 0) {
+                let accumulatedBytes = 0;
+                for (let j = k - 1; j >= currentPassStart; j--) {
                     const cand = groupMeta[j];
-                    if ((cand.dstBase === gm.srcBase || cand.dstBases.includes(gm.srcBase)) && cand.outDim.W === gm.inDim.W && cand.outDim.H === gm.inDim.H) {
-                        producerGroup = cand;
-                        break;
+                    if (cand.dstBases.some(b => (b >= gm.srcBase && b < gm.srcBase + gm.inBytes) || (gm.srcBase >= b && gm.srcBase < b + cand.outBytes))) {
+                        if (cpusubtype < 5) {
+                            if (cand.outDim.W === gm.inDim.W && cand.outDim.H === gm.inDim.H) {
+                                matchingProducers.push(cand);
+                                break;
+                            }
+                        } else {
+                            matchingProducers.push(cand);
+                            accumulatedBytes += cand.outBytes;
+                            if (accumulatedBytes >= gm.inBytes) {
+                                break;
+                            }
+                        }
                     }
                 }
             }
 
-            if (!producerGroup) {
-                producerGroup = groupMeta[k - 1];
+            if (matchingProducers.length > 0) {
+                matchingProducers.reverse();
+                in1 = matchingProducers.flatMap(p => (!rawMode && p.tasks.length > 1) ? [`concat_${p.tasks[0]}_${p.tasks[p.tasks.length - 1]}`] : p.tasks);
+            } else {
+                // Check if layer consumes preceding spatial slices (e.g. terminal stripes or multi-slice layer)
+                if (prevGm && gm.inDim.H > prevGm.outDim.H && prevGm.outDim.W === gm.inDim.W) {
+                    const slices = [];
+                    let accH = 0;
+                    for (let j = k - 1; j >= currentPassStart; j--) {
+                        const cand = groupMeta[j];
+                        if (cand.outDim.W === gm.inDim.W && cand.outDim.H < gm.inDim.H && (cand.isAdd === prevGm.isAdd)) {
+                            slices.push(cand);
+                            accH += cand.outDim.H;
+                            if (accH === gm.inDim.H) {
+                                break;
+                            } else if (accH > gm.inDim.H) {
+                                slices.length = 0;
+                                break;
+                            }
+                        }
+                    }
+                    if (slices.length > 0 && accH === gm.inDim.H) {
+                        slices.reverse();
+                        in1 = slices.flatMap(p => (!rawMode && p.tasks.length > 1) ? [`concat_${p.tasks[0]}_${p.tasks[p.tasks.length - 1]}`] : p.tasks);
+                    } else {
+                        in1 = (!rawMode && prevGm.tasks.length > 1) ? [`concat_${prevGm.tasks[0]}_${prevGm.tasks[prevGm.tasks.length - 1]}`] : prevGm.tasks;
+                    }
+                } else {
+                    if (!producerGroup) {
+                        producerGroup = groupMeta[k - 1];
+                    }
+                    in1 = (!rawMode && producerGroup.tasks.length > 1) ? [`concat_${producerGroup.tasks[0]}_${producerGroup.tasks[producerGroup.tasks.length - 1]}`] : producerGroup.tasks;
+                }
             }
+        }
 
-            in1 = (!rawMode && producerGroup.tasks.length > 1) ? [`concat_${producerGroup.tasks[0]}_${producerGroup.tasks[producerGroup.tasks.length - 1]}`] : producerGroup.tasks;
+        // PE binary / L2 reduction producer
+        if (!in2 && gm.isPEBinary && gm.l2Src2 > 0) {
+            for (let j = k - 1; j >= currentPassStart; j--) {
+                const cand = groupMeta[j];
+                if (cand.l2ResBases && cand.l2ResBases.includes(gm.l2Src2)) {
+                    in2 = (!rawMode && cand.tasks.length > 1) ? [`concat_${cand.tasks[0]}_${cand.tasks[cand.tasks.length - 1]}`] : cand.tasks;
+                    break;
+                }
+            }
+        }
+
+        // Guard: a resolved in2 that is identical to in1 isn't a real second
+        // operand -- it means the producer-search heuristic (e.g. the L2
+        // Src2Base match above) latched onto the same upstream task as in1,
+        // most likely because a stale/inherited register value (persisting
+        // from an earlier task, per the virtual-register-state model this
+        // hardware uses) was mistaken for a live second-operand address.
+        // Showing a node consuming its own producer as both inputs is never
+        // meaningful in the DAG view, so drop it rather than render a bogus
+        // self-loop-looking edge.
+        if (in2 && in1.length === in2.length && in1.every((v, idx) => v === in2[idx])) {
+            in2 = null;
         }
 
         for (const t of gm.tasks) {
@@ -944,6 +1114,7 @@ hwx.Parser = {
                 parsedTask.taskIndex = taskNum++;
                 parsedTask.fileOffset = taskOffset + curOffset;
                 parsedTask.sizeBytes = taskSizeInBytes;
+                parsedTask.cpusubtype = cpusubtype;
                 parsedTask.dmaAddrs = this.getDmaAddrs(parsedTask, cpusubtype);
 
                 tasks.push(parsedTask);
@@ -992,6 +1163,7 @@ hwx.Parser = {
                 parsedTask.taskIndex = taskNum++;
                 parsedTask.fileOffset = taskOffset + curOffset;
                 parsedTask.sizeBytes = taskSizeInBytes;
+                parsedTask.cpusubtype = cpusubtype;
                 parsedTask.dmaAddrs = this.getDmaAddrs(parsedTask, cpusubtype);
 
                 tasks.push(parsedTask);
@@ -1067,6 +1239,7 @@ hwx.Parser = {
 
         const startWord = (cpusubtype === 5 || cpusubtype === 6) ? 8 : 9;
         let i = startWord;
+        const writtenRegisters = new Set();
 
         while (i < taskSizeWords) {
             const header = view.getUint32(taskOffset + i * 4, true);
@@ -1080,6 +1253,7 @@ hwx.Parser = {
                     const val = view.getUint32(taskOffset + i * 4, true);
                     runningState.values[hw_addr + j] = val;
                     runningState.valid[hw_addr + j] = 1;
+                    writtenRegisters.add(hw_addr + j);
                     i++;
                 }
             } else {
@@ -1089,6 +1263,7 @@ hwx.Parser = {
                     const val = view.getUint32(taskOffset + i * 4, true);
                     runningState.values[hw_addr] = val;
                     runningState.valid[hw_addr] = 1;
+                    writtenRegisters.add(hw_addr);
                     i++;
                 }
                 for (let bit = 0; bit < 16 && i < taskSizeWords; bit++) {
@@ -1096,6 +1271,7 @@ hwx.Parser = {
                         const val = view.getUint32(taskOffset + i * 4, true);
                         runningState.values[hw_addr + bit + 1] = val;
                         runningState.valid[hw_addr + bit + 1] = 1;
+                        writtenRegisters.add(hw_addr + bit + 1);
                         i++;
                     }
                 }
@@ -1122,7 +1298,8 @@ hwx.Parser = {
                 dtid
             },
             decodedInfo: recoveredInfo,
-            activeRegisters: this.dumpState(runningState)
+            activeRegisters: this.dumpState(runningState),
+            writtenRegisters: writtenRegisters
         };
     },
 

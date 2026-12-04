@@ -501,7 +501,7 @@ Determines what mathematical operation the core execution units perform:
   * `2`: EWMul (ElementWise Multiply)
   * `3`: Pool (NE Pooling / Subsampling)
   * `4`: Bypass
-  * `5`: RCAS (Row-Column Align & Shift)
+  * `5`: RCAS (Reconfigurable Compare-And-Swap)
 * **km** (`bit [3]`): Kernel Mode. `0` = Kernel (normal weighted conv), `1` = Unity (identity/passthrough kernel).
 * **bias_en** (`bit [4]`): If `1`, adds a bias tensor to the MAC output.
 * **pass_en** (`bit [5]`): If `1`, bypasses the activation path (runs direct pooling/pooling bypass).
@@ -531,6 +531,39 @@ A **separate register from the NE.MacCfg above** despite the shared name — thi
 * **out_trans** (`bit [28]`): Output transpose enable.
 * **fill_lower_ne** (`bit [29]`): Fill-lower-NE-cores mode (used when a task's active-core count is less than the hardware maximum, to keep the unused cores' outputs deterministic).
 <!-- LIT:END(common_maccfg_doc_table) -->
+
+#### D. RcasConfig Register (NE Block + 5 / Byte 0x4914 on H16+)
+When `NE.MacCfg.op == 5` (`RCAS`), the Neural Engine core execution units shift from standard matrix multiply-accumulate (MAC) operations into a parallel hardware bitonic sorting and ranking network: **Reconfigurable Compare-And-Swap (RCAS)**.
+
+*(Note: In early reverse-engineering notes, RCAS was tentatively hypothesized as "Row-Column Align & Shift". Binary analysis of `ANECompiler.framework` disproves this: the primitive hardware operation is explicitly Compare-And-Swap).*
+
+##### Binary Proof: `ZinRCASLayer::OpCodeKindToString()`
+Disassembly of `ANECompiler.framework` (located at virtual address `0x1885c82f0`) reveals the internal opcodes and string mapping:
+```cpp
+const char* ZinRCASLayer::OpCodeKindToString(uint32_t op_code) {
+    switch (op_code) {
+        case 1:  return "CompareAndSwap";
+        case 2:  return "MinMax";
+        default: return "Invalid";
+    }
+}
+```
+
+##### Bitfield Layout & Control Semantics
+`RcasConfig` configures the comparator grid stride and swap direction for each bitonic sorting stage:
+* **key_mask** (`bits [7:0]`): Comparison channel bitmask (channels active in the comparison).
+* **sense_axis** (`bits [15:12]`): Target vector dimension (`VectorAxis` / W, H, C) along which comparison occurs.
+* **sense_bit** (`bits [19:16]`): Bitonic stage direction toggle bit (`0` = Ascending, `1` = Descending). Controls swap polarity.
+* **mode** (`bit [20]`): RCAS primitive operation:
+  * `1`: `CompareAndSwap` (Full bidirectional swap between lane pairs; used for full sorting like `argsort`).
+  * `2`: `MinMax` (Single-directional extremum pruning; used for Top-K ranking like `topk`).
+* **cmp_bit** (`bits [27:24]`): Comparison stride bit ($2^{\text{cmp\_bit}}$ distance between compared SIMD lane pairs in the bitonic network).
+
+##### Compiler Lowering Context
+* High-level MIL operations `argsort` and `topk` (and their fused variants with `gather`) lower through `ZinSortLayer` and `ZinTopKLayer`.
+* The compiler pass `ZinRCASDecompositionUtils::CreatePartialSortDecomposition` unrolls the sorting network into a multi-task pipeline of `ZinNERCASLayer` tasks.
+* **Architectural Requirement:** RCAS requires 4 or more Neural Engine cores (`hal_params.ne_supports_rcas = 1`), supported on Apple Silicon H14 (A15/M2), H15 (A16/M3), H16 (A17 Pro/M4), H17 (A18 Pro), and H18 (A19).
+* **Single Extremum vs. RCAS:** `argmax` and `argmin` do **not** use RCAS; they use the Planar Engine reduction tree (`PE_Config.pool = 2/3`) combined with the NE output index selector (`ArgSel = 2`). See [ANE_RCAS_ARCHITECTURE_REPORT.md](ANE_RCAS_ARCHITECTURE_REPORT.md) for full details.
 
 ---
 

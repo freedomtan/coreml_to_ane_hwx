@@ -2311,6 +2311,11 @@ static void decode_lut_coefficients(const uint8_t *data, size_t size,
 // Global pointer to hwx file data for LUT decoding
 static NSData *g_hwx_file_data = nil;
 
+// Max tasks the M4 dense-format walker (decode_ane_td_m4) will print before
+// stopping as a safety net against runaway output on garbage/misaligned data.
+// 0 means unlimited (walk to the end of the __text section). Overridable via -m.
+static long g_max_tasks_safety = 200000;
+
 void print_kerneldmasrc_h16(const hwx_state_t *state) {
   const ane_kerneldmasrc_h16_t *k =
       (const ane_kerneldmasrc_h16_t *)&state->values[H16_KERNELDMA_START / 4];
@@ -2902,6 +2907,12 @@ void decode_ane_td_m4(const uint8_t *ptr, size_t total_len, uint32_t subtype,
   int task_idx = 0;
   int stream_idx = 0;
   int prev_tid = -1;
+  // EXPERIMENTAL (experiment/hwx-parser-fat-binary-walk): fat multi-region hwx files
+  // (108+ packed specializations) can have TIDs that climb well past the old 0x1000
+  // "end of tasks" heuristic while still inside real task data, so that heuristic no
+  // longer reliably means "done". Keep walking, but cap total tasks printed (via
+  // g_max_tasks_safety, overridable with -m / -a) so a run into genuine non-task
+  // bytes can't produce unbounded output by default.
 
   while (offset + sizeof(ane_header_h16_t) <= total_len) {
     const ane_header_h16_t *m4h = (const ane_header_h16_t *)(ptr + offset);
@@ -2911,12 +2922,20 @@ void decode_ane_td_m4(const uint8_t *ptr, size_t total_len, uint32_t subtype,
       continue;
     }
 
-    // Basic Validation: Logic IDs are generally small (tid < 0x1000)
-    if (m4h->tid > 0x1000) {
-      printf("      [M4 Parser] Found likely end of tasks at offset 0x%x (TID: "
-             "0x%04x)\n",
-             offset, m4h->tid);
+    if (g_max_tasks_safety > 0 && task_idx >= g_max_tasks_safety) {
+      printf("      [M4 Parser] Safety cap reached (%ld tasks) at offset 0x%x — "
+             "stopping; pass -m <n> (or -m 0 / -a for unlimited) to go further\n",
+             g_max_tasks_safety, offset);
       break;
+    }
+
+    // Logic IDs are generally small (tid < 0x1000), but in fat multi-region binaries
+    // this can legitimately be exceeded without actually being the end of tasks —
+    // just note it and keep going instead of stopping.
+    if (m4h->tid > 0x1000) {
+      printf("      [M4 Parser] Note: TID 0x%04x exceeds the usual small-ID range at "
+             "offset 0x%x (continuing; this binary packs multiple regions)\n",
+             m4h->tid, offset);
     }
 
     // Detect network stream boundaries when TID resets (e.g. nonbonded -> bonded ANE0 -> bonded ANE1)
@@ -3374,7 +3393,7 @@ int main(int argc, char *const argv[]) {
     BOOL dump_reg_blocks = NO;
     BOOL dump_json = NO;
 
-    while ((ch = getopt(argc, argv, "strxj")) != -1) {
+    while ((ch = getopt(argc, argv, "strxjam:")) != -1) {
       switch (ch) {
       case 's':
         dump_all = YES;
@@ -3391,9 +3410,24 @@ int main(int argc, char *const argv[]) {
       case 'j':
         dump_json = YES;
         break;
+      case 'a':
+        // Dump every task in the __text section, however many there are.
+        g_max_tasks_safety = 0;
+        break;
+      case 'm': {
+        char *endptr = NULL;
+        long val = strtol(optarg, &endptr, 10);
+        if (endptr == optarg || val < 0) {
+          printf("Error: -m requires a non-negative integer (0 = unlimited), got '%s'\n",
+                 optarg);
+          return 1;
+        }
+        g_max_tasks_safety = val;
+        break;
+      }
       case '?':
       default:
-        printf("Usage: %s [-s] [-t] [-r] [-x] [-j] <path_to_hwx>\n",
+        printf("Usage: %s [-s] [-t] [-r] [-x] [-j] [-a] [-m <n>] <path_to_hwx>\n",
                getprogname());
         return 1;
       }
@@ -3402,7 +3436,13 @@ int main(int argc, char *const argv[]) {
     argv += optind;
 
     if (argc < 1) {
-      printf("Usage: %s [-s] [-t] [-r] [-x] <path_to_hwx>\n", getprogname());
+      printf("Usage: %s [-s] [-t] [-r] [-x] [-j] [-a] [-m <n>] <path_to_hwx>\n"
+             "  -r           dump register-block task stream (use with -a/-m to go past the\n"
+             "                default task cap on fat multi-region hwx files)\n"
+             "  -a           dump ALL ANE tasks in __text, no cap (same as -m 0)\n"
+             "  -m <n>       cap the M4 dense-format task walker at <n> tasks (0 = unlimited;\n"
+             "                default 200000)\n",
+             getprogname());
       return 1;
     }
 

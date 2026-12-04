@@ -11,6 +11,11 @@ HWX_MAGIC = 0xbeefface
 LC_ANE_MAPPED_REGION = 0x40
 HW_MAX_REGS = 0x20000
 
+# Max tasks the M4 dense-format walker (decode_ane_td_m4) will print before
+# stopping as a safety net against runaway output on garbage/misaligned data.
+# 0 means unlimited (walk to the end of the __text section). Overridable via -m/-a.
+MAX_TASKS_SAFETY = 200000
+
 # Architecture block start addresses
 H13_COMMON_START = 0x0000
 H13_L2_START = 0x4800
@@ -2556,11 +2561,20 @@ def decode_ane_td_m4(section_data, subtype, dump_reg_blocks, dump_json):
         if task_size == 0:
             offset += 16
             continue
-            
+
+        if MAX_TASKS_SAFETY > 0 and task_idx >= MAX_TASKS_SAFETY:
+            if not dump_json:
+                print(f"      [M4 Parser] Safety cap reached ({MAX_TASKS_SAFETY} tasks) at offset "
+                      f"0x{offset:x} — stopping; pass -m <n> (or -m 0 / -a for unlimited) to go further")
+            break
+
+        # Logic IDs are generally small (tid < 0x1000), but in fat multi-region binaries
+        # this can legitimately be exceeded without actually being the end of tasks —
+        # just note it and keep going instead of stopping.
         if tid > 0x1000:
             if not dump_json:
-                print(f"      [M4 Parser] Found likely end of tasks at offset 0x{offset:x} (TID: 0x{tid:04x})")
-            break
+                print(f"      [M4 Parser] Note: TID 0x{tid:04x} exceeds the usual small-ID range at "
+                      f"offset 0x{offset:x} (continuing; this binary packs multiple regions)")
 
         # Detect network stream boundaries when TID resets
         if prev_tid != -1 and tid <= prev_tid and (prev_tid - tid > 10 or tid <= 1):
@@ -2979,9 +2993,23 @@ def main():
     parser.add_argument("-r", "--regs", action="store_true", help="Dump raw register blocks")
     parser.add_argument("-x", "--hex", action="store_true", help="Dump hexdumps of sections")
     parser.add_argument("-j", "--json", action="store_true", help="Output in JSON format")
+    parser.add_argument("-a", "--all-tasks", action="store_true",
+                         help="Dump ALL ANE tasks in __text, no cap (same as -m 0)")
+    parser.add_argument("-m", "--max-tasks", type=int, default=None,
+                         help="Cap the M4 dense-format task walker at N tasks "
+                              "(0 = unlimited; default 200000)")
     parser.add_argument("--subtype", type=int, default=None, help="Force CPU Subtype (for test script compatibility)")
     args = parser.parse_args()
-    
+
+    global MAX_TASKS_SAFETY
+    if args.all_tasks:
+        MAX_TASKS_SAFETY = 0
+    if args.max_tasks is not None:
+        if args.max_tasks < 0:
+            print(f"Error: -m requires a non-negative integer (0 = unlimited), got '{args.max_tasks}'")
+            return
+        MAX_TASKS_SAFETY = args.max_tasks
+
     path = args.path
     if not os.path.exists(path):
         print(f"Error reading file: {path}")

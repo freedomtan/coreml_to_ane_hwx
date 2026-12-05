@@ -2523,7 +2523,23 @@ def decode_ane_td(section_data, subtype, dump_reg_blocks, dump_json):
             report_hwx_state(state, dump_reg_blocks)
             
         if next_pointer == 0 or next_pointer <= offset:
-            break
+            # Chain end. Multi-function H13 files (e.g. AFM 3 Core, 27 functions)
+            # hold one chain per function at 0x100-aligned offsets with gaps
+            # between them: scan forward for the next plausible chain head.
+            pos = (offset + 0x200 + 0xff) & ~0xff
+            found = 0
+            while pos + 0x200 < total_len:
+                c_next = struct.unpack_from("<I", section_data, pos + 0x1c)[0]
+                if c_next > pos and c_next - pos <= 0x1000:
+                    found = pos
+                    break
+                pos += 0x100
+            if not found:
+                break
+            if not dump_json:
+                print(f"      [CHAIN START @ 0x{found:x}]")
+            offset = found
+            continue
         offset = next_pointer
 
 def decode_ane_td_m4(section_data, subtype, dump_reg_blocks, dump_json):

@@ -2892,8 +2892,27 @@ void decode_ane_td(const uint8_t *ptr, size_t total_len, uint32_t subtype,
       }
     }
 
-    if (td->next_pointer == 0 || td->next_pointer <= offset)
-      break;
+    if (td->next_pointer == 0 || td->next_pointer <= offset) {
+      // Chain end. Multi-function H13 files (e.g. AFM 3 Core, 27 functions)
+      // hold one chain per function at 0x100-aligned offsets with gaps between
+      // them: scan forward for the next plausible chain head.
+      uint32_t pos = (offset + 0x200 + 0xff) & ~0xffu;
+      uint32_t found = 0;
+      while (pos + 0x200 < total_len) {
+        const ane_header_h13_t *c = (const ane_header_h13_t *)(ptr + pos);
+        if (c->next_pointer > pos && c->next_pointer - pos <= 0x1000) {
+          found = pos;
+          break;
+        }
+        pos += 0x100;
+      }
+      if (!found)
+        break;
+      if (!dump_json)
+        printf("      [CHAIN START @ 0x%x]\n", found);
+      offset = found;
+      continue;
+    }
     offset = td->next_pointer;
   }
 }

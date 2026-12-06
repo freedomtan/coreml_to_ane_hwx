@@ -424,12 +424,13 @@ h19_ne_names = [
     "SRSeed[1]", "SRSeed[2]", "SRSeed[3]", "QuantZeroPoint",
     "NE_Res12", "NETraceCfg",
 ]
+# LIT:BEGIN(h19_tdma_src_names)
 h19_tdma_src_names = [
     "Src1DMAConfig", "Src2DMAConfig", "Src1WrapCfg", "Src2WrapCfg",
-    "Src1BaseAddrLo", "Src1BaseAddrHi", "Src1RowStride", "Src1PlaneStride",
-    "Src2BaseAddrLo", "Src1GroupStride", "Src2BaseAddrHi", "Src2RowStride",
-    "Src2PlaneStride", "Src2GroupStride", "pad_38", "pad_3C",
-    "Src1MetaDataConfig", "pad_44", "pad_48", "pad_4C",
+    "Src1DataSetId", "Src2DataSetId", "Src1BaseAddrLo", "Src1BaseAddrHi",
+    "Src1RowStride", "Src1ChannelStride", "Src1DepthStride", "Src1GroupStride",
+    "Src2BaseAddrLo", "Src2BaseAddrHi", "Src2RowStride", "Src2ChannelStride",
+    "Src2DepthStride", "Src2GroupStride", "pad_48", "pad_4C",
     "Src1MetaDataAddrLo", "Src1MetaDataAddrHi", "Src1MetaDataSize", "Src2MetaDataConfig",
     "Src2MetaDataAddrLo", "Src2MetaDataAddrHi", "Reserved_0x4D68", "Reserved_0x4D6C",
     "Src1Fmt", "Src2Fmt", "Reserved_0x4D78", "Reserved_0x4D7C",
@@ -448,6 +449,7 @@ h19_tdma_src_names = [
     "pad_80", "TS_Res81", "TS_Res82", "TileDmaSrcTraceCfg",
     "TileDmaSrcTraceCfgLatency", "TS_Res85", "TS_Res86",
 ]
+# LIT:END(h19_tdma_src_names)
 h19_tdma_dst_names = [
     "DstDMAConfig", "pad0", "DstBaseAddrLo", "DstBaseAddrHi",
     "DstRowStride", "DstPlaneStride", "DstDepthStride", "DstGroupStride",
@@ -458,6 +460,7 @@ h19_tdma_dst_names = [
     "TD_Res24", "TD_Res25", "TileDmaDstTraceCfg", "TileDmaDstTraceCfgLatency",
     "TD_Res28",
 ]
+# LIT:BEGIN(h19_kdma_names)
 h19_kdma_names = [
     "MasterCfg", "AlignedCoeffSize", "Prefetch", "Res_0",
     "KernelBaseLo", "KernelBaseHi", "KernelGroupStride", "KernelOCGStride",
@@ -482,6 +485,7 @@ h19_kdma_names = [
     "KDMA_Res80", "LdtidForKernelDmaSrc", "RdtidForKernelDmaSrc", "KernelDmaSrcTraceCfg",
     "KernelDmaSrcTraceCfgLatency",
 ]
+# LIT:END(h19_kdma_names)
 
 m1_ranges = [
     (H13_COMMON_START, 16, h13_common_names),

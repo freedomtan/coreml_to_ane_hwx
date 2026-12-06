@@ -147,26 +147,27 @@ Exhaustive row-by-row mapping for H19 (A20 Pro) (Instruction Set Version 24, CPU
 - **Count**: 87 registers (`0x57` words, `0x15c` bytes).
 - **Object Layout**: Starts at `+0x29c` of the `ZinAneTd` object.
 
+<!-- LIT:BEGIN(h19_tdma_src_table) -->
 | HW Addr | Offset (`this`) | Register Name | Bit-Field Mapping / Description |
 | :--- | :--- | :--- | :--- |
 | **0x4D00** | `+0x29c` | **Src1DMAConfig** |  |
 | **0x4D04** | `+0x2a0` | **Src2DMAConfig** |  |
 | **0x4D08** | `+0x2a4` | **Src1WrapCfg** |  |
 | **0x4D0C** | `+0x2a8` | **Src2WrapCfg** |  |
-| **0x4D10** | `+0x2ac` | **Src1BaseAddrLo** |  |
-| **0x4D14** | `+0x2b0` | **Src1BaseAddrHi** |  |
-| **0x4D18** | `+0x2b4` | **Src1RowStride** |  |
-| **0x4D1C** | `+0x2b8` | **Src1PlaneStride** |  |
-| **0x4D20** | `+0x2bc` | **Src2BaseAddrLo** |  |
-| **0x4D24** | `+0x2c0` | **Src1GroupStride** |  |
-| **0x4D28** | `+0x2c4` | **Src2BaseAddrHi** |  |
-| **0x4D2C** | `+0x2c8` | **Src2RowStride** |  |
-| **0x4D30** | `+0x2cc` | **Src2PlaneStride** |  |
-| **0x4D34** | `+0x2d0` | **Src2GroupStride** |  |
-| **0x4D38** | `+0x2d4` | **pad_38** |  |
-| **0x4D3C** | `+0x2d8` | **pad_3C** |  |
-| **0x4D40** | `+0x2dc` | **Src1MetaDataConfig** |  |
-| **0x4D44** | `+0x2e0` | **pad_44** |  |
+| **0x4D10** | `+0x2ac` | **Src1DataSetId** | `SetTileDmaSrc1DataSetId` |
+| **0x4D14** | `+0x2b0` | **Src2DataSetId** | `SetTileDmaSrc2DataSetId` |
+| **0x4D18** | `+0x2b4` | **Src1BaseAddrLo** | `SetTileDmaSrc1BaseAddrLo` |
+| **0x4D1C** | `+0x2b8` | **Src1BaseAddrHi** |  |
+| **0x4D20** | `+0x2bc` | **Src1RowStride** | `SetTileDmaSrc1RowStride` |
+| **0x4D24** | `+0x2c0` | **Src1ChannelStride** | `SetTileDmaSrc1ChannelStride` |
+| **0x4D28** | `+0x2c4` | **Src1DepthStride** | `SetTileDmaSrc1DepthStride` |
+| **0x4D2C** | `+0x2c8` | **Src1GroupStride** | `SetTileDmaSrc1GroupStride` |
+| **0x4D30** | `+0x2cc` | **Src2BaseAddrLo** | `SetTileDmaSrc2BaseAddrLo` |
+| **0x4D34** | `+0x2d0` | **Src2BaseAddrHi** |  |
+| **0x4D38** | `+0x2d4` | **Src2RowStride** |  |
+| **0x4D3C** | `+0x2d8` | **Src2ChannelStride** |  |
+| **0x4D40** | `+0x2dc` | **Src2DepthStride** |  |
+| **0x4D44** | `+0x2e0` | **Src2GroupStride** |  |
 | **0x4D48** | `+0x2e4` | **pad_48** |  |
 | **0x4D4C** | `+0x2e8` | **pad_4C** |  |
 | **0x4D50** | `+0x2ec` | **Src1MetaDataAddrLo** |  |
@@ -199,6 +200,7 @@ Exhaustive row-by-row mapping for H19 (A20 Pro) (Instruction Set Version 24, CPU
 | **0x4DBC** | `+0x358` | **Src2WrapDynamic** |  |
 | **0x4DC0** | `+0x35c` | **Src1Rdtid** | `SetRdtidForTileDmaSrc1` |
 | **0x4DC4** | `+0x360` | **Src2Rdtid** | `SetRdtidForTileDmaSrc2` |
+<!-- LIT:END(h19_tdma_src_table) -->
 | **0x4DC8** | `+0x364` | **TextureConfig** |  |
 | **0x4DCC** | `+0x368` | **TextureIdxPermute** |  |
 | **0x4DD0** | `+0x36c` | **TextureSrcPermute** |  |

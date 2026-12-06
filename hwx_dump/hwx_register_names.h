@@ -695,25 +695,26 @@ static const char *h19_ne_names[14] = {
     "NE_Res12",  "NETraceCfg"};
 
 // TileDMA Source - H19 (87 registers)
+// LIT:BEGIN(h19_tdma_src_names)
 static const char *h19_tdma_src_names[87] = {
     "Src1DMAConfig",
     "Src2DMAConfig",
     "Src1WrapCfg",
     "Src2WrapCfg",
+    "Src1DataSetId",
+    "Src2DataSetId",
     "Src1BaseAddrLo",
     "Src1BaseAddrHi",
     "Src1RowStride",
-    "Src1PlaneStride",
-    "Src2BaseAddrLo",
+    "Src1ChannelStride",
+    "Src1DepthStride",
     "Src1GroupStride",
+    "Src2BaseAddrLo",
     "Src2BaseAddrHi",
     "Src2RowStride",
-    "Src2PlaneStride",
+    "Src2ChannelStride",
+    "Src2DepthStride",
     "Src2GroupStride",
-    "pad_38",
-    "pad_3C",
-    "Src1MetaDataConfig",
-    "pad_44",
     "pad_48",
     "pad_4C",
     "Src1MetaDataAddrLo",
@@ -783,6 +784,7 @@ static const char *h19_tdma_src_names[87] = {
     "TileDmaSrcTraceCfgLatency",
     "TS_Res85",
     "TS_Res86"};
+// LIT:END(h19_tdma_src_names)
 
 // TileDMA Destination - H19 (29 registers)
 static const char *h19_tdma_dst_names[29] = {
@@ -804,6 +806,7 @@ static const char *h19_tdma_dst_names[29] = {
     "TD_Res28"};
 
 // KernelDMA - H19 (85 registers)
+// LIT:BEGIN(h19_kdma_names)
 static const char *h19_kdma_names[85] = {
     "MasterCfg",
     "AlignedCoeffSize",
@@ -890,5 +893,6 @@ static const char *h19_kdma_names[85] = {
     "RdtidForKernelDmaSrc",
     "KernelDmaSrcTraceCfg",
     "KernelDmaSrcTraceCfgLatency"};
+// LIT:END(h19_kdma_names)
 
 #endif  // HWX_REGISTER_NAMES_H

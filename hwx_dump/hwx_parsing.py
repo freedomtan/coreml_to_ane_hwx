@@ -84,6 +84,15 @@ H18_TILEDMA_DST_COUNT = 27
 H18_KERNELDMA_COUNT = 83
 H18_CACHEDMA_COUNT = 14
 
+H19_COMMON_COUNT = 23
+H19_L2_COUNT = 43
+H19_PE_COUNT = 16
+H19_NE_COUNT = 14
+H19_TILEDMA_SRC_COUNT = 87
+H19_TILEDMA_DST_COUNT = 29
+H19_KERNELDMA_COUNT = 85
+H19_CACHEDMA_COUNT = 14
+
 # Register names dictionaries
 h13_common_names = [
     "InDim", "pad0", "ChCfg", "Cin", "Cout", "OutDim",
@@ -409,6 +418,71 @@ h18_kdma_names = [
     "KDMA_Res80", "KDMA_Res81", "KDMA_Res82"
 ]
 
+h19_ne_names = [
+    "KernelCfg", "MacCfg", "MatrixVectorBias", "NEBias",
+    "PostScale", "RcasConfig", "RoundModeCfg", "SRSeed[0]",
+    "SRSeed[1]", "SRSeed[2]", "SRSeed[3]", "QuantZeroPoint",
+    "NE_Res12", "NETraceCfg",
+]
+h19_tdma_src_names = [
+    "Src1DMAConfig", "Src2DMAConfig", "Src1WrapCfg", "Src2WrapCfg",
+    "Src1BaseAddrLo", "Src1BaseAddrHi", "Src1RowStride", "Src1PlaneStride",
+    "Src2BaseAddrLo", "Src1GroupStride", "Src2BaseAddrHi", "Src2RowStride",
+    "Src2PlaneStride", "Src2GroupStride", "pad_38", "pad_3C",
+    "Src1MetaDataConfig", "pad_44", "pad_48", "pad_4C",
+    "Src1MetaDataAddrLo", "Src1MetaDataAddrHi", "Src1MetaDataSize", "Src2MetaDataConfig",
+    "Src2MetaDataAddrLo", "Src2MetaDataAddrHi", "Reserved_0x4D68", "Reserved_0x4D6C",
+    "Src1Fmt", "Src2Fmt", "Reserved_0x4D78", "Reserved_0x4D7C",
+    "Src1CompressedInfo", "Src1CompressedSizeLo", "Src1CompressedSizeHi", "Src1CropOffset",
+    "Src2CompressedInfo", "Src2CompressedSizeLo", "Src2CompressedSizeHi", "Src2CropOffset",
+    "Reserved_0x4DA0", "Reserved_0x4DA4", "Reserved_0x4DA8", "Reserved_0x4DAC",
+    "Src1DependencyOffset", "Src2DependencyOffset", "Src1WrapDynamic", "Src2WrapDynamic",
+    "Src1Rdtid", "Src2Rdtid", "TextureConfig", "TextureIdxPermute",
+    "TextureSrcPermute", "TextureBackgroundVal", "TextureExtMaxDim1", "TextureExtMaxDim2",
+    "TextureExtMaxDim3", "TextureCropBatchSplitDim1", "TextureCropDepthDim1", "TextureCropBatchSplitDim2",
+    "Reserved_0x4DF0", "Reserved_0x4DF4", "Src1Ephemeral", "Reserved_0x4DFC",
+    "Reserved_0x4E00", "TextureCropCoeffVal", "pad_66", "pad_67",
+    "pad_68", "pad_69", "pad_70", "pad_71",
+    "pad_72", "pad_73", "pad_74", "pad_75",
+    "pad_76", "pad_77", "pad_78", "pad_79",
+    "pad_80", "TS_Res81", "TS_Res82", "TileDmaSrcTraceCfg",
+    "TileDmaSrcTraceCfgLatency", "TS_Res85", "TS_Res86",
+]
+h19_tdma_dst_names = [
+    "DstDMAConfig", "pad0", "DstBaseAddrLo", "DstBaseAddrHi",
+    "DstRowStride", "DstPlaneStride", "DstDepthStride", "DstGroupStride",
+    "DstInternalCfg", "pad1", "DstMetaDataAddrLo", "DstMetaDataAddrHi",
+    "DstFmtMode", "pad2", "DstFmtCtrl", "pad3",
+    "DstCompressedInfo", "pad4", "DstCompSizeLo", "DstCompSizeHi",
+    "DstPixelOffset", "TD_Res21", "TD_Res22", "TD_Res23",
+    "TD_Res24", "TD_Res25", "TileDmaDstTraceCfg", "TileDmaDstTraceCfgLatency",
+    "TD_Res28",
+]
+h19_kdma_names = [
+    "MasterCfg", "AlignedCoeffSize", "Prefetch", "Res_0",
+    "KernelBaseLo", "KernelBaseHi", "KernelGroupStride", "KernelOCGStride",
+    "CoeffDMAConfig[0]", "CoeffDMAConfig[1]", "CoeffDMAConfig[2]", "CoeffDMAConfig[3]",
+    "CoeffDMAConfig[4]", "CoeffDMAConfig[5]", "CoeffDMAConfig[6]", "CoeffDMAConfig[7]",
+    "CoeffDMAConfig[8]", "CoeffDMAConfig[9]", "CoeffDMAConfig[10]", "CoeffDMAConfig[11]",
+    "CoeffDMAConfig[12]", "CoeffDMAConfig[13]", "CoeffDMAConfig[14]", "CoeffDMAConfig[15]",
+    "CoeffBaseAddr[0]", "CoeffBaseAddr[1]", "CoeffBaseAddr[2]", "CoeffBaseAddr[3]",
+    "CoeffBaseAddr[4]", "CoeffBaseAddr[5]", "CoeffBaseAddr[6]", "CoeffBaseAddr[7]",
+    "CoeffBaseAddr[8]", "CoeffBaseAddr[9]", "CoeffBaseAddr[10]", "CoeffBaseAddr[11]",
+    "CoeffBaseAddr[12]", "CoeffBaseAddr[13]", "CoeffBaseAddr[14]", "CoeffBaseAddr[15]",
+    "CoeffBfrSize[0]", "CoeffBfrSize[1]", "CoeffBfrSize[2]", "CoeffBfrSize[3]",
+    "CoeffBfrSize[4]", "CoeffBfrSize[5]", "CoeffBfrSize[6]", "CoeffBfrSize[7]",
+    "CoeffBfrSize[8]", "CoeffBfrSize[9]", "CoeffBfrSize[10]", "CoeffBfrSize[11]",
+    "CoeffBfrSize[12]", "CoeffBfrSize[13]", "CoeffBfrSize[14]", "CoeffBfrSize[15]",
+    "BiasDMAConfig", "BiasBaseAddr", "Res_Bias0", "Res_Bias1",
+    "PostScaleDMAConfig", "PostScaleBaseAddr", "Res_PS0", "Res_PS1",
+    "PaletteDMAConfig", "PaletteBaseAddr", "Res_Pal0", "Res_Pal1",
+    "NLutDMAConfig", "NLutBaseAddr", "Res_NL0", "Res_NL1",
+    "KDMA_Res72", "KDMA_Res73", "KDMA_Res74", "KDMA_Res75",
+    "KDMA_Res76", "KDMA_Res77", "KDMA_Res78", "KDMA_Res79",
+    "KDMA_Res80", "LdtidForKernelDmaSrc", "RdtidForKernelDmaSrc", "KernelDmaSrcTraceCfg",
+    "KernelDmaSrcTraceCfgLatency",
+]
+
 m1_ranges = [
     (H13_COMMON_START, 16, h13_common_names),
     (H13_L2_START, 16, h13_l2_names),
@@ -467,6 +541,16 @@ h18_ranges = [
     (H16_TILEDMA_DST_START, H18_TILEDMA_DST_COUNT, h18_tdma_dst_names),
     (H16_KERNELDMA_START, H18_KERNELDMA_COUNT, h18_kdma_names),
     (H16_CACHEDMA_START, H18_CACHEDMA_COUNT, h17_cdma_names),
+]
+h19_ranges = [
+    (H16_COMMON_START, H19_COMMON_COUNT, h16_common_names),
+    (H16_L2_START, H19_L2_COUNT, h18_l2_names),
+    (H16_PE_START, H19_PE_COUNT, h17_pe_names),
+    (H16_NE_START, H19_NE_COUNT, h19_ne_names),
+    (H16_TILEDMA_SRC_START, H19_TILEDMA_SRC_COUNT, h19_tdma_src_names),
+    (H16_TILEDMA_DST_START, H19_TILEDMA_DST_COUNT, h19_tdma_dst_names),
+    (H16_KERNELDMA_START, H19_KERNELDMA_COUNT, h19_kdma_names),
+    (H16_CACHEDMA_START, H19_CACHEDMA_COUNT, h17_cdma_names),
 ]
 
 class HwxState:
@@ -657,6 +741,8 @@ def get_reg_name(addr, subtype):
         return lookup_reg_name(addr, h17_ranges)
     elif subtype == 10:
         return lookup_reg_name(addr, h18_ranges)
+    elif subtype == 11:
+        return lookup_reg_name(addr, h19_ranges)
     return None
 
 def dump_hw_blocks(state, blocks, name_lookup):
@@ -1789,7 +1875,7 @@ def print_l2_h16(state):
     if state.subtype == 9:
         print_l2_h17(state)
         return
-    elif state.subtype == 10:
+    elif state.subtype in (10, 11):
         print_l2_h18(state)
         return
         
@@ -2116,7 +2202,7 @@ def print_kerneldmasrc_h16(state):
     if state.subtype == 9:
         print_kerneldmasrc_h17(state)
         return
-    elif state.subtype == 10:
+    elif state.subtype in (10, 11):
         print_kerneldmasrc_h18(state)
         return
         
@@ -2369,7 +2455,7 @@ def report_hwx_state(state, dump_reg_blocks):
         print_pe_index_h16(state)
         if state.subtype == 9:
             print_pe_h17(state)
-        elif state.subtype == 10:
+        elif state.subtype in (10, 11):
             print_pe_h18(state)
         else:
             print_pe_h16(state)
@@ -2379,7 +2465,18 @@ def report_hwx_state(state, dump_reg_blocks):
         print_kerneldmasrc_h16(state)
         print_cachedma_h16(state)
         if dump_reg_blocks:
-            if state.instr_ver == 20:
+            if state.instr_ver >= 24:
+                blocks = [
+                    ("[0x0000] Common Module", H16_COMMON_START, H19_COMMON_COUNT),
+                    ("[0x4100] L2 Cache Control", H16_L2_START, H19_L2_COUNT),
+                    ("[0x4500] Planar Engine (PE)", H16_PE_START, H19_PE_COUNT),
+                    ("[0x4900] Neural Engine Core (NE)", H16_NE_START, H19_NE_COUNT),
+                    ("[0x4D00] TileDMA Source", H16_TILEDMA_SRC_START, H19_TILEDMA_SRC_COUNT),
+                    ("[0x5100] TileDMA Destination", H16_TILEDMA_DST_START, H19_TILEDMA_DST_COUNT),
+                    ("[0x5500] KernelDMA Source", H16_KERNELDMA_START, H19_KERNELDMA_COUNT),
+                    ("[0x5900] CacheDMA & Telemetry", H16_CACHEDMA_START, H19_CACHEDMA_COUNT),
+                ]
+            elif state.instr_ver == 20:
                 blocks = [
                     ("[0x0000] Common Module", H16_COMMON_START, H18_COMMON_COUNT),
                     ("[0x4100] L2 Cache Control", H16_L2_START, H18_L2_COUNT),

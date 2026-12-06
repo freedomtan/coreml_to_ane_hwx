@@ -175,30 +175,30 @@ Exhaustive row-by-row mapping for H19 (A20 Pro) (Instruction Set Version 24, CPU
 | **0x4D5C** | `+0x2f8` | **Src2MetaDataConfig** |  |
 | **0x4D60** | `+0x2fc` | **Src2MetaDataAddrLo** |  |
 | **0x4D64** | `+0x300` | **Src2MetaDataAddrHi** |  |
-| **0x4D68** | `+0x304` | **Src1Fmt** |  |
-| **0x4D6C** | `+0x308` | **Src2FmtMode** |  |
-| **0x4D70** | `+0x30c` | **Reserved_0x4D70** |  |
-| **0x4D74** | `+0x310` | **Reserved_0x4D74** |  |
-| **0x4D78** | `+0x314` | **Src1CompressedInfo** |  |
-| **0x4D7C** | `+0x318` | **Src1CompressedSizeLo** |  |
-| **0x4D80** | `+0x31c` | **Src1CompressedSizeHi** |  |
-| **0x4D84** | `+0x320` | **Src1CropOffset** |  |
-| **0x4D88** | `+0x324` | **Src2CompressedInfo** |  |
-| **0x4D8C** | `+0x328` | **Src2CompressedSizeLo** |  |
-| **0x4D90** | `+0x32c` | **Src2CompressedSizeHi** |  |
-| **0x4D94** | `+0x330` | **Src2CropOffset** |  |
-| **0x4D98** | `+0x334` | **Reserved_0x4D98** |  |
-| **0x4D9C** | `+0x338` | **Reserved_0x4D9C** |  |
+| **0x4D68** | `+0x304` | **Reserved_0x4D68** |  |
+| **0x4D6C** | `+0x308` | **Reserved_0x4D6C** |  |
+| **0x4D70** | `+0x30c` | **Src1Fmt** | `SetTileDmaSrc1Format` |
+| **0x4D74** | `+0x310` | **Src2Fmt** | `SetTileDmaSrc2Format` |
+| **0x4D78** | `+0x314` | **Reserved_0x4D78** |  |
+| **0x4D7C** | `+0x318` | **Reserved_0x4D7C** |  |
+| **0x4D80** | `+0x31c` | **Src1CompressedInfo** |  |
+| **0x4D84** | `+0x320` | **Src1CompressedSizeLo** |  |
+| **0x4D88** | `+0x324` | **Src1CompressedSizeHi** |  |
+| **0x4D8C** | `+0x328` | **Src1CropOffset** |  |
+| **0x4D90** | `+0x32c` | **Src2CompressedInfo** |  |
+| **0x4D94** | `+0x330` | **Src2CompressedSizeLo** |  |
+| **0x4D98** | `+0x334` | **Src2CompressedSizeHi** |  |
+| **0x4D9C** | `+0x338` | **Src2CropOffset** |  |
 | **0x4DA0** | `+0x33c` | **Reserved_0x4DA0** |  |
 | **0x4DA4** | `+0x340` | **Reserved_0x4DA4** |  |
 | **0x4DA8** | `+0x344` | **Reserved_0x4DA8** |  |
 | **0x4DAC** | `+0x348` | **Reserved_0x4DAC** |  |
-| **0x4DB0** | `+0x34c` | **Reserved_0x4DB0** |  |
-| **0x4DB4** | `+0x350` | **Reserved_0x4DB4** |  |
+| **0x4DB0** | `+0x34c` | **Src1DependencyOffset** |  |
+| **0x4DB4** | `+0x350` | **Src2DependencyOffset** |  |
 | **0x4DB8** | `+0x354` | **Src1WrapDynamic** |  |
 | **0x4DBC** | `+0x358` | **Src2WrapDynamic** |  |
-| **0x4DC0** | `+0x35c` | **Src1DependencyOffset** |  |
-| **0x4DC4** | `+0x360` | **Src2DependencyOffset** |  |
+| **0x4DC0** | `+0x35c` | **Src1Rdtid** | `SetRdtidForTileDmaSrc1` |
+| **0x4DC4** | `+0x360` | **Src2Rdtid** | `SetRdtidForTileDmaSrc2` |
 | **0x4DC8** | `+0x364` | **TextureConfig** |  |
 | **0x4DCC** | `+0x368` | **TextureIdxPermute** |  |
 | **0x4DD0** | `+0x36c` | **TextureSrcPermute** |  |
@@ -285,8 +285,8 @@ Exhaustive row-by-row mapping for H19 (A20 Pro) (Instruction Set Version 24, CPU
 | **0x5504** | `+0x040` | **AlignedCoeffSize** |  |
 | **0x5508** | `+0x044` | **Prefetch** |  |
 | **0x550C** | `+0x048` | **Res_0** |  |
-| **0x5510** | `+0x04c` | **Res_1** |  |
-| **0x5514** | `+0x050` | **Res_2** |  |
+| **0x5510** | `+0x04c` | **KernelBaseLo** |  |
+| **0x5514** | `+0x050` | **KernelBaseHi** |  |
 | **0x5518** | `+0x054` | **KernelGroupStride** |  |
 | **0x551C** | `+0x058` | **KernelOCGStride** |  |
 | **0x5520** | `+0x05c` | **CoeffDMAConfig[0]** |  |

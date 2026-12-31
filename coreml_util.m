@@ -33,7 +33,7 @@ int mlmodelc_to_espresso_ir(NSString *espressonet)
   return ret;
 }
 
-int espresso_ir_hwx(NSString *baseModelName, bool debug)
+int espresso_ir_hwx(NSString *baseModelName, bool debug, NSString *targetArch)
 {
   const char* output_base = "/tmp/hwx_output/";
 
@@ -62,9 +62,9 @@ int espresso_ir_hwx(NSString *baseModelName, bool debug)
     flagsDictionary[@"DebugMask"] = [NSNumber numberWithInt:debug_mask];
   }
 
-  // h11 (or anything?) works here too, and creates different outputs that don't
-  // run
-  flagsDictionary[@"TargetArchitecture"] = @"h13";
+  NSString* arch = (targetArch && targetArch.length > 0) ? targetArch : @"h13";
+  NSLog(@"target architecture: %@", arch);
+  flagsDictionary[@"TargetArchitecture"] = arch;
 
   void (^simpleBlock)(ANECStatus status, NSDictionary* statusDictionary) =
       ^(ANECStatus status, NSDictionary* statusDictionary) {

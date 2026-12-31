@@ -19,6 +19,6 @@ extern int ANECCompile(NSDictionary* param_1, NSDictionary* param_2,
                 void (^param_3)(ANECStatus status, NSDictionary* statusDictionary));
 
 extern int mlmodelc_to_espresso_ir(NSString *espressonet);
-extern int espresso_ir_hwx(NSString *baseModelName, bool debug);
+extern int espresso_ir_hwx(NSString *baseModelName, bool debug, NSString *targetArch);
 
 #endif // __COREML_UTIL__

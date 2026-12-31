@@ -13,9 +13,9 @@ int main(int argc, char* argv[]) {
     exit(ret);
 
   if (argc > 2)
-    ret = espresso_ir_hwx(lastModelcDirName, true);
+    ret = espresso_ir_hwx(lastModelcDirName, true, @"h13");
   else
-    ret = espresso_ir_hwx(lastModelcDirName, false);
+    ret = espresso_ir_hwx(lastModelcDirName, false, @"h13");
 
   return ret;
 }

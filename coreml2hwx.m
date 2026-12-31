@@ -1,15 +1,36 @@
 #import <Foundation/Foundation.h>
+#include <unistd.h>
 
 #import "coreml_util.h"
 
 int main(int argc, char* argv[]) {
-  char* coreml_model_file;
   const char* mobilenet = "/tmp/MobileNet.mlmodel";
+  const char* coreml_model_file = mobilenet;
+  NSString* targetArch = @"h13";
+  bool debug = false;
 
-  if (argc < 2) {
-    coreml_model_file = (char*)mobilenet;
-  } else {
-    coreml_model_file = argv[1];
+  int opt;
+  while ((opt = getopt(argc, argv, "a:t:dh")) != -1) {
+    switch (opt) {
+      case 'a':
+      case 't':
+        targetArch = [NSString stringWithUTF8String:optarg];
+        break;
+      case 'd':
+        debug = true;
+        break;
+      case 'h':
+      default:
+        printf("Usage: %s [-a <arch>] [-d] [path_to_mlmodel]\n", argv[0]);
+        return (opt == 'h') ? 0 : 1;
+    }
+  }
+
+  if (optind < argc) {
+    coreml_model_file = argv[optind];
+  }
+  if (optind + 1 < argc) {
+    debug = true;
   }
 
   NSURL* testURL = [NSURL fileURLWithPath:[NSString stringWithUTF8String:coreml_model_file]];
@@ -25,10 +46,7 @@ int main(int argc, char* argv[]) {
   if (ret)
     exit(ret);
 
-  if (argc > 2)
-    ret = espresso_ir_hwx(baseModelName, true);
-  else
-    ret = espresso_ir_hwx(baseModelName, false);
+  ret = espresso_ir_hwx(baseModelName, debug, targetArch);
 
   return ret;
 }

@@ -50,3 +50,7 @@ __pycache__/
 # Python cache
 *.pyc
 __pycache__/
+
+# Haskell hwx parser build products
+hwx_dump/hs/build/
+hwx_dump/hs/hwx_dump_hs

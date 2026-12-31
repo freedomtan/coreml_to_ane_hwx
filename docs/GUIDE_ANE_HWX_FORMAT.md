@@ -17,6 +17,7 @@
 7. [Advanced Heuristics: Dimensions & Activity Mapping](#7-advanced-heuristics-dimensions-activity-mapping)
 8. [H13 Fixed Format and Linked List Traversal](#8-h13-fixed-format-and-linked-list-traversal)
 9. [Step-by-Step C Parser Implementation](#9-step-by-step-c-parser-implementation)
+10. [Errata and Reading Notes](#10-errata-and-reading-notes-verified-against-real-files)
 
 ---
 
@@ -156,8 +157,13 @@ If your parser reads Word 0 of a task block and finds `task_size === 0`, it mean
 
 ### 1. H14+ Task Descriptor Header (32 or 36 bytes)
 The header size depends on the hardware generation:
-* **H14 / H15**: 32 bytes (8 words). Does not contain the `dtid` field.
-* **H16+**: 40 bytes (10 words). Includes the `dtid` field at the end.
+* **H14 / H15**: 32 bytes (8 words, `Header[0..7]`). The instruction stream starts at **word 8**. There is no `ctrl_flags` word.
+* **H16+**: 36 bytes (9 words, `Header[0..8]`). `Header[8]` is `ctrl_flags`; the instruction stream starts at **word 9**.
+
+> [!IMPORTANT]
+> **Correction (verified against 70 real `.hwx` files).** Earlier revisions of this guide, and `ane_header_h16_t` in `ane_hwx_regs.h`, described a 40-byte H16+ header ending in a `dtid` field at `Header[9]`. That word is not a header field: it is the first word of the instruction stream. Decoding the stream from word 10 silently drops the first instruction (typically the 16-word KernelDMA burst); decoding H14/H15 from word 9 corrupts the Common block. The first-word values `0xFFC01540` (H16+) and `0xB60F0000`/`0x00E001E0` (H14/H15) are instruction headers, not IDs.
+>
+> Consequences for tools that print the "old" fields: on **H16+**, `DTID` is just the low half of the first instruction header (e.g. `0x1540`); on **H14/H15**, `TSR`/`TDE`/`ENE`/`DTID` are decoded from instruction words and are meaningless. `hwx_parsing.m`, `.py` and the Haskell port still print them, for output parity with each other.
 
 #### C Structural Representation:
 <!-- LIT:BEGIN(ane_header_h16_doc) -->
@@ -226,7 +232,7 @@ void decode_h13_instructions(const uint32_t *words, int num_words, uint32_t *run
         uint32_t word_addr = byte_addr >> 2; // Convert byte offset to word index
 
         for (uint32_t i = 0; i <= count && w_idx < num_words; i++) {
-            if (word_addr + i < 8192) {
+            if (word_addr + i < 0x20000) {
                 running_regs[word_addr + i] = words[w_idx++];
             }
         }
@@ -282,7 +288,7 @@ In hardware, a register is a small, ultra-fast memory cell. The ANE chip has tho
 ### Why Do We Need a Virtual Register State Array?
 A critical aspect of ANE hardware is that **registers are stateful**. When the ANE finishes Task 0 and starts Task 1, it does not wipe its registers. Registers keep their programmed values unless a new instruction explicitly overwrites them. This is called **stateful carryover**.
 
-To parse and display the correct settings for a specific task, your software parser must maintain a running array of virtual registers (typically **8192 registers / 32-bit words**). As you decode instructions for Task 0, write their values to your state array. When you begin parsing Task 1, start with the state array left over from Task 0, and update only the registers that Task 1 changes. This allows you to inspect the full, active hardware configuration for any layer.
+To parse and display the correct settings for a specific task, your software parser must maintain a running array of virtual registers (**0x20000 words** is what the reference parsers allocate; see the note below). As you decode instructions for Task 0, write their values to your state array. When you begin parsing Task 1, start with the state array left over from Task 0, and update only the registers that Task 1 changes. This allows you to inspect the full, active hardware configuration for any layer.
 
 **⚠️ CRITICAL PARSER REQUIREMENT**: Your parser MUST use a **single persistent HardwareState** object across all tasks in a file. Creating a fresh state for each task will lose stateful carryover and produce incorrect results.
 
@@ -312,19 +318,28 @@ for (int i = 0; i < num_tasks; i++) {
 
 This stateful behavior is why many registers (especially ChannelCfg for data format) appear "missing" in later tasks - they're inherited from earlier tasks that set them.
 
+> [!IMPORTANT]
+> **Register-file size.** H14+ instructions carry a 15-bit *word* address (so 32 768 words suffice), but H13 instructions carry a 26-bit *byte* address and its TileDMA/KernelDMA blocks sit at word indices `0x4E00` and `0x7E00`. An 8192-entry array (as in earlier revisions of this guide) silently drops them. Use **0x20000 words**, or a sparse map keyed by word index, and bounds-check writes. (The Haskell port uses a sparse `IntMap`, which also gives the "was this register ever written?" test for free.)
+
+> [!IMPORTANT]
+> **Carryover vs. per-task state.** The reference parsers (`hwx_parsing.m`/`.py`) start every task from an *empty* register file, so each task's report shows only what that task itself programs; the carryover model above describes the hardware, and shows more registers per task (for example `NECfg`, `Src2Cfg`). Both are legitimate views. The Haskell port defaults to the reference behaviour and enables the hardware view with `--carry`.
+
 ### Block Base Addresses
 Registers are organized into functional hardware blocks. Because the base addresses (offsets) of these blocks shift between generations, you must look up the correct block base index:
 
-| Block Name | H13 & Earlier | H14 / H15 | H16+ (H16, H17, H18) |
+| Block Name | H13 & earlier | H14 | H15 and H16+ (H16-H19) |
 | :--- | :--- | :--- | :--- |
 | **Common** | `0x0000` | `0x0000` | `0x0000` |
-| **L2 Cache** | `0x4800` | `0x0140` | `0x4100` |
-| **Planar Engine (PE)** | `0x8800` | `0x0240` | `0x4500` |
-| **Neural Engine (NE)** | `0xC800` | `0x0340` | `0x4900` |
-| **TileDMA Source** | `0x13800` | `0x0440` | `0x4D00` |
-| **TileDMA Dest** | `0x17800` | `0x0540` | `0x5100` |
-| **KernelDMA** | `0x1F800` | `0x0640` | `0x5500` |
+| **L2 Cache** | `0x4800` | `0x0500` | `0x4100` |
+| **Planar Engine (PE)** | `0x8800` | `0x0900` | `0x4500` |
+| **Neural Engine (NE)** | `0xC800` | `0x0D00` | `0x4900` |
+| **TileDMA Source** | `0x13800` | `0x1100` | `0x4D00` |
+| **TileDMA Dest** | `0x17800` | `0x1500` | `0x5100` |
+| **KernelDMA** | `0x1F800` | `0x1900` | `0x5500` |
 | **CacheDMA** | N/A | N/A | `0x5900` |
+
+> [!IMPORTANT]
+> **Correction.** Earlier revisions listed `0x0140 / 0x0240 / ... / 0x0640` for "H14 / H15". Those are internal `ZinAneTd` object offsets, not hardware addresses. **H14 (subtype 5) is the only generation on the old `0x0500...0x1900` window; H15 (subtype 6) already uses the `0x4100...0x5900` window** (as do `hwx_register_names.h`'s H15 ranges and the sample files). Also note `0x44D0` (PE indexing, H16+) sits just below the PE block. All addresses in this table are **byte** addresses; the register file is word-indexed, so divide by four.
 
 > **Note**: H16+ addresses verified from h16_register_map.md and actual binary analysis.
 
@@ -924,66 +939,57 @@ Due to stateful register persistence in `.hwx` execution, PE configurations (lik
 
 ---
 
-## 8. H13 Fixed Format and Linked List Traversal
+## 8. H13 Task Format: Linked List of Register Streams
 
-In **H13 (M1/A14) and earlier** chips, Apple used a rigid struct-based layout. There are no instruction streams. Register values are read directly using fixed byte offsets from the start of the task block.
+> [!IMPORTANT]
+> **Correction.** Earlier revisions of this section said H13 has "no instruction streams" and that registers are read at fixed byte offsets (`0x128`, `0x1E0`, ...) from the start of a task. That is not what the files contain (and contradicts section 4). Those offsets are positions in the *compiler's in-memory task object*, not in the `.hwx`. A real H13 task is a **40-byte header followed by a register-write stream** (the H13 stream of section 4), and tasks are chained through `next_pointer`.
 
-### Fixed Memory Map (H13)
+### Task Header (40 bytes)
+
+| Offset | Field |
+| :--- | :--- |
+| `0x00` | `tid` (16 bits), `nid` (8 bits), flags byte: `lnid` = bit 0, `eon` = bit 1 |
+| `0x04` | `exe_cycles` (16 bits), `next_size` (bits 16-24) |
+| `0x08`, `0x0C`, `0x10`, `0x14` | `log_events`, `exceptions`, `debug_log_events`, `debug_exceptions` (low 24 bits each) |
+| `0x18` | `flags`: `tse` = bit 16, `tsr` = bit 19 |
+| `0x1C` | `next_pointer`: section-relative byte offset of the next task (0 = end) |
+| `0x20` | `base_ene`: `rbase0` [4:0], `rbase1` [10:6], `wbase` [16:12], `tbase` [22:18], `ene` [26:24] |
+| `0x24` | `kbase`: `kbase0..3` at [4:0], [10:6], [16:12], [22:18], with enables at bits 5, 11, 17, 23 |
+
+(The struct in earlier revisions stopped at `next_pointer`, 32 bytes, and omitted the last two words.)
+
+The register stream occupies the bytes from `offset + 0x28` up to `next_pointer` (or the end of the section if `next_pointer` does not point forward). Each stream word is `[31:26]` = *count - 1*, `[25:0]` = byte address of the first register; the next `count` words are the values. A zero word is padding. Each task starts with an empty register file.
+
+### Linked-List Traversal, Including Multi-Function Files
+
+A task chain ends when `next_pointer` is 0 or does not point forward. A file holding several functions (for example the 27-function `cnn_frame_enhancer` files) stores one chain per function at `0x100`-aligned offsets with gaps between them. After a chain ends, continue scanning at `((offset + 0x200 + 0xFF) & ~0xFF)` in `0x100` steps for a header whose `next_pointer` is greater than its own offset and no more than `0x1000` beyond it; that is the next chain head. Stop when no such header is found before the last `0x200` bytes of the section. A header whose `next_pointer`, `exe_cycles` and `log_events` are all zero is padding and ends the walk.
+
 ```c
-#define H13_COMMON_BLOCK      0x128  // Read dimension values (word index 74)
-#define H13_L2_BLOCK          0x1E0  // Read L2 cache configurations
-#define H13_PE_BLOCK          0x22C  // Read Planar Engine configurations
-#define H13_NE_BLOCK          0x240  // Read Neural Engine configurations
-#define H13_TILEDMA_SRC_BLOCK 0x16C  // Read TileDMA Source configurations
-#define H13_TILEDMA_DST_BLOCK 0x258  // Read TileDMA Dest configurations
-```
+void parse_h13_tasks(const uint8_t *sec, size_t size) {
+    uint32_t off = 0;
+    while (off + 40 <= size) {
+        const uint32_t *w = (const uint32_t *)(sec + off);
+        uint32_t next = w[7];                       // next_pointer
+        if (next == 0 && (w[1] & 0xFFFF) == 0 && (w[2] & 0xFFFFFF) == 0) break;
 
-### Linked List Traversal in C
-H13 tasks are not placed side-by-side sequentially. Instead, each task header contains a `next_pointer` field pointing to the next task's byte offset. You must traverse the tasks like a singly linked list:
+        uint32_t end = (next > off + 40 && next <= size) ? next : size;
+        decode_h13_instructions((const uint32_t *)(sec + off + 40),
+                                (end - off - 40) / 4, task_regs);   // section 4
 
-```c
-typedef struct __attribute__((packed)) {
-    uint16_t tid;
-    uint8_t  nid;
-    uint8_t  lnid:1;
-    uint8_t  eon:1;
-    uint8_t  pad0:6;
-    uint16_t exe_cycles;
-    uint16_t next_size:9;
-    uint16_t pad1:7;
-    uint32_t log_events:24;
-    uint32_t pad2:8;
-    uint32_t exceptions:24;
-    uint32_t pad3:8;
-    uint32_t debug_log_events:24;
-    uint32_t pad4:8;
-    uint32_t debug_exceptions:24;
-    uint32_t pad5:8;
-    uint32_t flags;
-    uint32_t next_pointer; // Target offset of next linked node
-} H13_task_header_t;
-
-void parse_h13_tasks(const uint8_t *section_data, size_t section_size) {
-    uint32_t offset = 0;
-    
-    while (offset + sizeof(H13_task_header_t) <= section_size) {
-        const H13_task_header_t *task = (const H13_task_header_t *)(section_data + offset);
-        
-        printf("Task ID: 0x%04x\n", task->tid);
-        
-        // Extract common dimensions from fixed struct offset
-        const uint32_t *common = (const uint32_t *)(section_data + offset + H13_COMMON_BLOCK);
-        uint32_t width = common[0] & 0x1FFFF;
-        printf("Dimensions: Width = %u\n", width);
-        
-        // Hop to next task
-        if (task->next_pointer == 0 || task->next_pointer <= offset) {
-            break; // End of list
+        if (next > off && next < size) { off = next; continue; }
+        // chain ended: look for the next chain head (see text above)
+        uint32_t pos = (off + 0x200 + 0xFF) & ~0xFFu;
+        for (; pos + 0x200 < size; pos += 0x100) {
+            uint32_t n = ((const uint32_t *)(sec + pos))[7];
+            if (n > pos && n - pos <= 0x1000) break;
         }
-        offset = task->next_pointer;
+        if (pos + 0x200 >= size) break;
+        off = pos;
     }
 }
 ```
+
+Register word indices for H13 blocks are the byte addresses of section 5 divided by four (Common `0x0`, L2 `0x4800`, PE `0x8800`, NE `0xC800`, TileDMA Src `0x13800`, Dst `0x17800`, KernelDMA `0x1F800`). Inside the H13 blocks the words are: **Common** `InDim`(0) `ChCfg`(2) `Cin`(3) `Cout`(4) `OutDim`(5) `ConvCfg`(7) `GroupConvCfg`(9) `Cfg`(13) `TaskInfo`(14); **TileDMA Src** `DMAConfig`(0) `BaseAddr`(2) `Row/Plane/Depth/GroupStride`(3-6) `Fmt`(14); **TileDMA Dst** `DMAConfig`(0) `BaseAddr`(1) strides(2-5) `Fmt`(6); **KernelDMA** `CoeffDMAConfig[0..15]`(2-17) `CoeffBaseAddr[0..15]`(18-33) `CoeffBfrSize[0..15]`(34-49). Base and stride fields are the register value shifted right by 6.
 
 ---
 
@@ -1056,53 +1062,44 @@ typedef struct __attribute__((packed)) {
     uint16_t pad1;
 } ANE_task_header_t;
 
-// Running virtual register file
-static uint32_t running_regs[8192] = {0};
-static bool     regs_valid[8192] = {false};
+// Running virtual register file, indexed by WORD (byte address / 4).
+// 0x20000 words matches the reference parsers (see section 5).
+#define HW_MAX_REGS 0x20000
+static uint32_t running_regs[HW_MAX_REGS] = {0};
+static bool     regs_valid[HW_MAX_REGS] = {false};
 
-// Decodes H14+ instruction stream
+static void write_reg(uint32_t word_addr, uint32_t value) {
+    if (word_addr < HW_MAX_REGS) {
+        running_regs[word_addr] = value;
+        regs_valid[word_addr] = true;
+    }
+}
+
+// Decodes an H14+ instruction stream
 void decode_instructions(const uint32_t *words, int num_words, int start_word) {
     int i = start_word;
     while (i < num_words) {
         uint32_t header = words[i++];
-        uint32_t hw_word_addr = header & 0x7FFF;  // Word-based address
-        uint32_t hw_byte_addr = hw_word_addr * 4; // Convert to byte address
+        uint32_t word_addr = header & 0x7FFF;      // 15-bit WORD address
 
         if (((header >> 31) & 1) == 0) {
-            // Dense Format
+            // Dense: `count + 1` consecutive registers
             uint32_t count = (header >> 15) & 0x3F;
-            for (uint32_t j = 0; j <= count && i < num_words; j++) {
-                uint32_t byte_addr = hw_byte_addr + (j * 4);
-                if (byte_addr < 32768) {  // 8192 words * 4 bytes
-                    running_regs[byte_addr] = words[i];
-                    regs_valid[byte_addr] = true;
-                }
-                i++;
-            }
+            for (uint32_t j = 0; j <= count && i < num_words; j++)
+                write_reg(word_addr + j, words[i++]);
         } else {
-            // Sparse Format
+            // Sparse: base register, then one register per set mask bit
             uint32_t mask = (header >> 15) & 0xFFFF;
-            if (i < num_words && hw_byte_addr < 32768) {
-                running_regs[hw_byte_addr] = words[i];
-                regs_valid[hw_byte_addr] = true;
-                i++;
-            }
-            for (int bit = 0; bit < 16 && i < num_words; bit++) {
-                if ((mask >> bit) & 1) {
-                    uint32_t byte_addr = hw_byte_addr + ((bit + 1) * 4);
-                    if (byte_addr < 32768) {
-                        running_regs[byte_addr] = words[i];
-                        regs_valid[byte_addr] = true;
-                    }
-                    i++;
-                }
-            }
+            if (i < num_words)
+                write_reg(word_addr, words[i++]);
+            for (int bit = 0; bit < 16 && i < num_words; bit++)
+                if ((mask >> bit) & 1)
+                    write_reg(word_addr + bit + 1, words[i++]);
         }
     }
 }
 
-// Note: running_regs[] array should now be indexed by byte address, not word index
-// Example: To read InChannels at byte address 0x000C, use running_regs[0x000C]
+// Example: InChannels (byte address 0x000C) is running_regs[0x0C / 4] == running_regs[3].
 
 // Extracts shapes using H16 shifted heuristics
 void print_dimensions(void) {
@@ -1236,3 +1233,38 @@ int main(int argc, char **argv) {
 ```
 
 This guide and code provide all details required to compile a fully working C-based `.hwx` parser on macOS.
+
+---
+
+## 10. Errata and Reading Notes (verified against real files)
+
+These points were found while writing an independent Haskell parser (`hwx_dump/hs`) and diffing it, byte for byte, against `hwx_parsing.m` on 70 sample `.hwx` files (H13-H19). Items marked **fixed above** have been corrected in place; the rest are places where the *reference implementation* and the *documentation* disagree, so a new parser should know which to follow.
+
+| # | Topic | Finding |
+| :-- | :--- | :--- |
+| 1 | Task header size | H14/H15: 8 words, stream at word 8. H16+: 9 words, stream at word 9. There is no `dtid`. **Fixed above (section 3).** |
+| 2 | Register-file size | 0x20000 words, not 8192; H13 needs it. **Fixed above (section 5).** |
+| 3 | Block base addresses | H14 uses the old window; H15 uses the `0x4100...` window. **Fixed above (section 5).** |
+| 4 | H13 format | Header + register stream, chained by `next_pointer`; not fixed offsets. **Fixed above (section 8).** |
+| 5 | Section 9 sample code | Indexed a 8192-entry array by byte address (out-of-bounds write). **Fixed above.** |
+| 6 | Common `MacCfg` word | Word 15 (byte `0x3C`) on every H16-H19 generation. The reference's `print_pe_h16` has a dead branch that tests word 18 on H17+, but that function only runs on H16, so output is unaffected. |
+| 7 | `ChannelCfg` format names | The reference's `get_ch_fmt_name` (`.m`) maps raw `4` to `e4m3` and leaves `3` unnamed, whereas this guide, `hwx_parsing.py` and the kernel-format table put E4M3 at `3`. The Haskell port follows the guide (`3` = e4m3, `4` = int4, `5` = e2m1). The two tables only differ for raw values 3 and 4; the outputs were identical on every file tested. |
+| 8 | `TileDMA Src` compression words | Per the register-name tables the layout is `Info, SizeLo, SizeHi, CropOffset` per source (words 30-33 and 34-37; section 6.4 is right). `hwx_parsing.m` reads them through C arrays (`compinfo[2]`, `compsize_lo[2]`, ...), which implicitly assumes *all* infos first, so its Src1 size/crop lines actually show other registers. The Haskell port follows the register names. Output was identical on every file tested, so no sample distinguishes the two readings; treat the register names as authoritative until one does. |
+| 9 | PE source-config bits (H17) | `ane_hwx_regs.h` comments say `relu`=1, `transpose`=3, `idx`=15:12, but the C bit-fields (which the reference actually uses) put them at 0, 1 and 13:10. The port follows the bit-fields. |
+| 10 | H17/H18 L2 stride words | The reference prints whole 32-bit words with a literal trailing `0`; H16 extracts the 17-bit field at `[20:4]`. Both are reproduced, because the output is what the existing tooling and golden files expect. |
+| 11 | Per-task vs. carried state | See section 5; the Haskell port offers both (`--carry`). |
+| 12 | `LC_THREAD` with a bogus flavor count | The reference never terminates the last state row when `count` exceeds the command size (its `k == count - 1` test is unreachable), swallowing the blank line before the next `Load Command`. Cosmetic; the port ends the row. |
+| 13 | Extra `-r` call | With `-r`, the reference additionally runs the H16 KernelDMA printer after the block dump on every dense generation, reading the fixed `0x5500` window (so on H14 it prints only a header). Reproduced for parity. |
+| 14 | `__KERN_n` segments | Treated by the reference as FP16 look-up-table data (`LUT Coefficient Analysis`). This is a heuristic print of raw weight/LUT bytes, not a structural decode. |
+
+### Other ANE-specific load commands
+
+Besides `LC_SEGMENT_64` and `LC_SYMTAB`, the files contain:
+
+* **`LC_ANE_MAPPED_REGION` (`0x40`)**: after the 8-byte command header, a 32-bit region address at payload offset 8 and a NUL-terminated name at payload offset 16 (for example `0x30004000`, `input`).
+* **`LC_NOTE` (`0x31`)**: 16-byte owner string, 64-bit file offset, 64-bit size; the payload is often plain text (compiler options) or binary (`rt.version`).
+* **`LC_THREAD`/`LC_UNIXTHREAD`**: `(flavor, count, count x u32)` records.
+
+### Reference implementation in Haskell
+
+`hwx_dump/hs` is a from-scratch Haskell port of `hwx_parsing`: pure decoding and rendering (`Hwx.*`), with all I/O confined to `Main`. Build with `make -C hwx_dump/hs`; `hwx_dump/tools/check_parity_hs.sh` re-runs the byte-for-byte comparison against the Objective-C build.

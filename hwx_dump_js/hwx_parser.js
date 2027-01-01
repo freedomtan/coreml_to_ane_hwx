@@ -592,7 +592,8 @@ function parseStateRegisters(state, cpusubtype) {
     l2.ResBase = (state.values[l2Base + 19] & 0x1FFFF0);
     l2.SrcIdxBase = (state.values[l2Base + 14] & 0x1FFFF0);
   } else {
-    const l2Base = 0x0140;
+    // H15 already uses the H16 register window (with its own L2 offsets).
+    const l2Base = cpusubtype === 6 ? 0x1040 : 0x0140;
     l2.Src1Base = state.values[l2Base + 3];
     l2.Src2Base = state.values[l2Base + 8];
     l2.ResBase = state.values[l2Base + 14];
@@ -646,7 +647,7 @@ function parseStateRegisters(state, cpusubtype) {
 
   // 4. PE Config
   let pe = {};
-  const peBase = (cpusubtype >= 7) ? 0x1140 : 0x0240;
+  const peBase = (cpusubtype >= 6) ? 0x1140 : 0x0240;
   const pe_cfg = state.values[peBase + 0];
 
   if (isPEActive) {
@@ -719,13 +720,13 @@ function parseStateRegisters(state, cpusubtype) {
 
   // 5. NE Config
   let ne = {};
-  const neBase = (cpusubtype >= 7) ? 0x1240 : 0x0340;
+  const neBase = (cpusubtype >= 6) ? 0x1240 : 0x0340;
   const kernel_cfg = state.values[neBase + 0];
   // H19 inserts one NE register at word 1.
   const ne_maccfg = state.values[neBase + (cpusubtype === 11 ? 2 : 1)];
 
   let kfmt = 0, pen = 0, pbits = 0, sen = 0, reuse = 0, sbs = 0, asym = 0, detectZeros = 0;
-  if (cpusubtype >= 7) {
+  if (cpusubtype >= 6) {
     kfmt = kernel_cfg & 3;
     pen = (kernel_cfg >> 2) & 1;
     pbits = (kernel_cfg >> 4) & 0xF;
@@ -763,7 +764,7 @@ function parseStateRegisters(state, cpusubtype) {
   // KMode bit).
   let opMode = 0, km = 0, biasEn = 0, passEn = 0, mvBiasEn = 0, binPoint = 0;
   let postEn = 0, nlMode = 0, maxPoolEn = 0, argSel = 0, doubleInt8 = 0;
-  if (cpusubtype >= 7) {
+  if (cpusubtype >= 6) {
     opMode = ne_maccfg & 7;
     km = (ne_maccfg >> 3) & 1;
     biasEn = (ne_maccfg >> 4) & 1;
@@ -802,8 +803,8 @@ function parseStateRegisters(state, cpusubtype) {
   ne.smallSrc = smallSrc;
   ne.opMode = neOpNames[opMode] || `Unknown(${opMode})`;
   ne.biasEn = biasEn ? "YES" : "NO";
-  ne.activation = cpusubtype >= 7 ? nlMode : (neNlNames[nlMode] || `Unknown(${nlMode})`);
-  if (cpusubtype >= 7) {
+  ne.activation = cpusubtype >= 6 ? nlMode : (neNlNames[nlMode] || `Unknown(${nlMode})`);
+  if (cpusubtype >= 6) {
     ne.kernelMode = km ? "Unity" : "Kernel";
     ne.passEn = passEn ? "YES" : "NO";
     ne.mvBiasEn = mvBiasEn ? "YES" : "NO";
@@ -832,8 +833,8 @@ function parseStateRegisters(state, cpusubtype) {
 
   // 6. TileDMA base addresses
   let tileDma = {};
-  const tdmaSrcBase = (cpusubtype >= 7) ? 0x1340 : 0x0440;
-  const tdmaDstBase = (cpusubtype >= 7) ? 0x1440 : 0x0540;
+  const tdmaSrcBase = (cpusubtype >= 6) ? 0x1340 : 0x0440;
+  const tdmaDstBase = (cpusubtype >= 6) ? 0x1440 : 0x0540;
   tileDma.SrcBase = state.values[tdmaSrcBase + 3];
   tileDma.DstBase = state.values[tdmaDstBase + 3];
 
@@ -870,8 +871,8 @@ function dumpState(state) {
 
 // Determine which block a hardware register address belongs to
 function getBlockName(addr, subtype) {
-  if (subtype >= 7) {
-    // H16+ addresses
+  if (subtype >= 6) {
+    // H15+ addresses
     if (addr >= 0x0000 && addr < 0x0020) return "Common";
     if (addr >= 0x1040 && addr < 0x1140) return "L2 Cache";
     if (addr >= 0x1140 && addr < 0x1240) return "Planar Engine";

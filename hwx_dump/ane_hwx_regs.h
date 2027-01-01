@@ -1906,10 +1906,9 @@ typedef struct {
     uint32_t pad3 : 2;
     uint32_t offset_ch : 3;
     uint32_t pad4 : 1;
-    uint32_t zero_pad_last : 1;
-    uint32_t zero_pad_first : 1;
-    uint32_t cmp_vec_fill : 1;
-    uint32_t pad5 : 1;
+    uint32_t zero_pad_first : 1;  // [20]
+    uint32_t zero_pad_last : 1;   // [21]
+    uint32_t pad5 : 2;
     uint32_t interleave : 4;
     uint32_t cmp_vec : 4;
   } fmt;  // 0x270

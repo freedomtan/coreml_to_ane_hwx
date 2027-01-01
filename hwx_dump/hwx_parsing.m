@@ -52,7 +52,6 @@ void print_cachedma_h16(const hwx_state_t *state);
 
 void print_l2_h15(const hwx_state_t *state);
 void print_pe_h15(const hwx_state_t *state);
-void print_ne_h15(const hwx_state_t *state);
 void print_tiledmasrc_h15(const hwx_state_t *state);
 void print_tiledmadst_h15(const hwx_state_t *state);
 void print_kerneldmasrc_h15(const hwx_state_t *state);
@@ -693,10 +692,10 @@ void print_tiledmadst_h13(const hwx_state_t *state) {
          tdst->group_stride.stride);
 
   printf("        DstFmt: FmtMode=%u Trunc=%u Shift=%u MemFmt=%u "
-         "OffCh=%u ZPLast=%d ZPFirst=%d Fill=%d Intrlv=%u CmpV=%u\n",
+         "OffCh=%u ZPLast=%d ZPFirst=%d Intrlv=%u CmpV=%u\n",
          tdst->fmt.fmt_mode, tdst->fmt.truncate, tdst->fmt.shift,
          tdst->fmt.mem_fmt, tdst->fmt.offset_ch, tdst->fmt.zero_pad_last,
-         tdst->fmt.zero_pad_first, tdst->fmt.cmp_vec_fill, tdst->fmt.interleave,
+         tdst->fmt.zero_pad_first, tdst->fmt.interleave,
          tdst->fmt.cmp_vec);
 }
 
@@ -939,6 +938,8 @@ void print_l2_h15(const hwx_state_t *state) {
          (scfg2 >> 0) & 3, get_l2_dma_fmt_name((scfg2 >> 6) & 3),
          (scfg2 >> 8) & 0xF);
   printf("        Src1Base: 0x%05x\n", sbase);
+  if (state->valid[H16_L2_START/4 + 8])
+    printf("        Src2Base: 0x%05x\n", state->values[H16_L2_START/4 + 8]);
   printf("        ResultCfg: Type=%u DMAFmt=%s Intrlv=%u\n",
          (rcfg >> 0) & 3, get_l2_dma_fmt_name((rcfg >> 6) & 3),
          (rcfg >> 8) & 0xF);
@@ -975,28 +976,6 @@ void print_pe_h15(const hwx_state_t *state) {
     printf("        Quant: Src1ZP=%u Src2ZP=%u OutZP=%u\n",
            (quant >> 0) & 0xFF, (quant >> 8) & 0xFF, (quant >> 16) & 0xFF);
   }
-}
-
-void print_ne_h15(const hwx_state_t *state) {
-  printf("        --- Neural Engine (0x4900) ---\n");
-  uint32_t kcfg  = state->values[H16_NE_START/4 + 0]; // KernelCfg
-  uint32_t mcfg  = state->values[H16_NE_START/4 + 1]; // MacCfg
-  uint32_t bias  = state->values[H16_NE_START/4 + 2]; // NEBias
-  uint32_t ps    = state->values[H16_NE_START/4 + 3]; // NEPostScale
-  uint32_t rmode = state->values[H16_NE_START/4 + 4]; // RoundModeCfg
-
-  printf("        KernelCfg: Fmt=%s PalEn=%u SparseEn=%u Reuse=%u\n",
-         get_kernel_fmt_name((kcfg >> 0) & 3),
-         (kcfg >> 2) & 1, (kcfg >> 8) & 1, (kcfg >> 10) & 1);
-  printf("        MacCfg: OpMode=%s KMode=%u BiasEn=%u BinPoint=%u NLMode=%u\n",
-         get_ne_op_mode_name((mcfg >> 0) & 7),
-         (mcfg >> 3) & 1, (mcfg >> 4) & 1, (mcfg >> 8) & 0x3F, (mcfg >> 16) & 3);
-  if (state->valid[H16_NE_START/4 + 2])
-    printf("        NEBias: 0x%08x\n", bias);
-  if (state->valid[H16_NE_START/4 + 3])
-    printf("        NEPostScale: 0x%08x\n", ps);
-  if (state->valid[H16_NE_START/4 + 4])
-    printf("        RoundMode: Mode=%u IntBits=%u\n", (rmode >> 0) & 3, (rmode >> 4) & 0x1F);
 }
 
 void print_tiledmasrc_h15(const hwx_state_t *state) {
@@ -2526,7 +2505,7 @@ static const arch_printers_t h15_printers = {
   .print_l2 = print_l2_h15,
   .print_pe_index = NULL,
   .print_pe = print_pe_h15,
-  .print_ne = print_ne_h15,
+  .print_ne = print_ne_h16, // same register layout as H16
   .print_tiledmasrc = print_tiledmasrc_h15,
   .print_tiledmadst = print_tiledmadst_h15,
   .print_kerneldmasrc = print_kerneldmasrc_h15,

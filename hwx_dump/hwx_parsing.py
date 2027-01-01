@@ -893,7 +893,7 @@ def print_tiledmadst_h13(state):
         print(f"        DstStrides: Base=0x{state.values[base+1]&0x3ffffff:05x} Row=0x{state.values[base+2]&0x3ffffff:05x} Plane=0x{state.values[base+3]&0x3ffffff:05x} Depth=0x{state.values[base+4]&0x3ffffff:05x} Group=0x{state.values[base+5]&0x3ffffff:05x}")
     if state.valid[base + 6]:
         f = state.values[base + 6]
-        print(f"        DstFmt: FmtMode={f&3} Trunc={(f>>4)&3} Shift={(f>>8)&1} MemFmt={(f>>12)&3} OffCh={(f>>16)&7} ZPLast={(f>>19)&1} ZPFirst={(f>>20)&1} Fill={(f>>21)&1} Intrlv={(f>>24)&0xf} CmpV={(f>>28)&0xf}")
+        print(f"        DstFmt: FmtMode={f&3} Trunc={(f>>4)&3} Shift={(f>>8)&1} MemFmt={(f>>12)&3} OffCh={(f>>16)&7} ZPLast={(f>>21)&1} ZPFirst={(f>>20)&1} Intrlv={(f>>24)&0xf} CmpV={(f>>28)&0xf}")
 
 def print_kerneldmasrc_h13(state):
     print("        --- KernelDMASrc (0x1F800) ---")
@@ -1131,27 +1131,11 @@ def print_l2_h15(state):
     print(f"        Src1Cfg: Type={(scfg1>>0)&3} DMAFmt={get_l2_dma_fmt_name((scfg1>>6)&3)} Intrlv={(scfg1>>8)&0xF} AliasConvSrc={(scfg1>>4)&1}")
     print(f"        Src2Cfg: Type={(scfg2>>0)&3} DMAFmt={get_l2_dma_fmt_name((scfg2>>6)&3)} Intrlv={(scfg2>>8)&0xF}")
     print(f"        Src1Base: 0x{sbase:05x}")
+    if state.valid[base + 8]:
+        print(f"        Src2Base: 0x{state.values[base + 8]:05x}")
     print(f"        ResultCfg: Type={(rcfg>>0)&3} DMAFmt={get_l2_dma_fmt_name((rcfg>>6)&3)} Intrlv={(rcfg>>8)&0xF}")
     print(f"        ResultBase: 0x{rbase:05x}")
 
-
-def print_ne_h15(state):
-    print("        --- Neural Engine (0x4900) ---")
-    base = H16_NE_START // 4
-    kcfg = state.values[base + 0]
-    mcfg = state.values[base + 1]
-    bias = state.values[base + 2]
-    ps = state.values[base + 3]
-    rmode = state.values[base + 4]
-    
-    print(f"        KernelCfg: Fmt={get_kernel_fmt_name((kcfg>>0)&3)} PalEn={(kcfg>>2)&1} SparseEn={(kcfg>>8)&1} Reuse={(kcfg>>10)&1}")
-    print(f"        MacCfg: OpMode={get_ne_op_mode_name((mcfg>>0)&7)} KMode={(mcfg>>3)&1} BiasEn={(mcfg>>4)&1} BinPoint={(mcfg>>8)&0x3F} NLMode={(mcfg>>16)&3}")
-    if state.valid[base + 2]:
-        print(f"        NEBias: 0x{bias:08x}")
-    if state.valid[base + 3]:
-        print(f"        NEPostScale: 0x{ps:08x}")
-    if state.valid[base + 4]:
-        print(f"        RoundMode: Mode={(rmode>>0)&3} IntBits={(rmode>>4)&0x1F}")
 
 def print_tiledmasrc_h15(state):
     print("        --- TileDMA Source (0x4D00) ---")
@@ -2449,7 +2433,7 @@ def report_hwx_state(state, dump_reg_blocks):
             dump_hw_blocks(state, blocks, lambda addr: get_reg_name(addr, state.subtype))
     elif state.subtype == 6:
         print_common_h14(state)
-        print_ne_h15(state)
+        print_ne_h16(state)  # same register layout as H16
         print_pe_h15(state)
         print_l2_h15(state)
         print_tiledmasrc_h15(state)

@@ -1879,7 +1879,7 @@ def print_tiledmasrc_h16(state):
             wval = state.values[wrap_word]
             dim = (wval >> 8) & 7
             wstatic = (wval >> 16) & 0xFFFF
-            print(f"        {src_names[i]}WrapCfg    : Dim={dim} Static=0x{wstatic:x}")
+            print(f"        {src_names[i]}WrapCfg    : Dim={dim} Static=0x{wstatic:x} CacheHints=0x{wval & 0xff:02x}")
             
         # Base and Strides
         strides_valid_word = base + 4 + i * 6 # word 4 for Src1, word 10 for Src2
@@ -1931,9 +1931,12 @@ def print_tiledmasrc_h16(state):
             
             c_lo = state.values[base + 31 + i * 4]
             c_hi = state.values[base + 32 + i * 4]
-            crop = state.values[base + 33 + i * 4]
             print(f"        {src_names[i]}CompSize   : 0x{c_hi:08x}{c_lo:08x}")
-            print(f"        {src_names[i]}CropOffset : 0x{crop:08x}")
+            
+        # CropOffset is also written without a compression word
+        crop_word = base + 33 + i * 4
+        if state.valid[crop_word]:
+            print(f"        {src_names[i]}CropOffset : 0x{state.values[crop_word]:08x}")
             
         # Wrap Dynamic / Dependency Offset
         wd_word = base + 46 + i
@@ -1979,6 +1982,13 @@ def print_tiledmadst_h16(state):
         dsid = (val >> 8) & 0xFF
         tag = (val >> 16) & 0xFF
         print(f"        DstDMAConfig: En={en} ({en_str}) DSID={dsid} Tag={tag}")
+        
+    if state.valid[base + 1]:
+        wval = state.values[base + 1]
+        print(f"        DstWrapCfg : Dim={(wval >> 8) & 7} Static=0x{wval >> 16:x}")
+        
+    if state.valid[base + 2]:
+        print(f"        DstBase   : 0x{state.values[base + 3]:08x}{state.values[base + 2]:08x}")
         
     if state.valid[base + 4]: # RowStride
         # strides: base+4 is Row, base+5 is Plane, base+6 is Depth, base+7 is Group

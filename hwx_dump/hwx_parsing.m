@@ -1885,8 +1885,9 @@ void print_tiledmasrc_h16(const hwx_state_t *state) {
 
     // Wrap Config
     if (state->valid[(H16_TILEDMA_SRC_START + 0x08 + (i * 4)) / 4]) {
-      printf("        %sWrapCfg    : Dim=%u Static=0x%x\n", src_names[i],
-             src->wrapcfg[i].wrap_cfg_dim, src->wrapcfg[i].wrap_static);
+      printf("        %sWrapCfg    : Dim=%u Static=0x%x CacheHints=0x%02x\n",
+             src_names[i], src->wrapcfg[i].wrap_cfg_dim,
+             src->wrapcfg[i].wrap_static, src->wrapcfg[i].cache_hint);
     }
 
     // Base and Strides
@@ -1938,9 +1939,12 @@ void print_tiledmasrc_h16(const hwx_state_t *state) {
              src->comp[i].info.lossy_mode, src->comp[i].info.md_user_tag);
       printf("        %sCompSize   : 0x%08x%08x\n", src_names[i],
              src->comp[i].size_hi, src->comp[i].size_lo);
+    }
+
+    // CropOffset is also written without a compression word
+    if (state->valid[(H16_TILEDMA_SRC_START + 0x84 + (i * 0x10)) / 4])
       printf("        %sCropOffset : 0x%08x\n", src_names[i],
              src->comp[i].crop_offset);
-    }
 
     // Wrap Dynamic / Dependency Offset
     if (state->valid[(H16_TILEDMA_SRC_START + 0xB8 + (i * 4)) / 4]) {
@@ -1988,6 +1992,12 @@ void print_tiledmadst_h16(const hwx_state_t *state) {
            dst->dstcfg.en ? "Enabled" : "Disabled", dst->dstcfg.dataset_id,
            dst->dstcfg.user_tag);
   }
+  const uint32_t *w = &state->values[H16_TILEDMA_DST_START / 4];
+  if (state->valid[H16_TILEDMA_DST_START / 4 + 1])
+    printf("        DstWrapCfg : Dim=%u Static=0x%x\n", (w[1] >> 8) & 7,
+           w[1] >> 16);
+  if (state->valid[H16_TILEDMA_DST_START / 4 + 2])
+    printf("        DstBase   : 0x%08x%08x\n", w[3], w[2]);
   if (state->valid[(H16_TILEDMA_DST_START + 0x10) / 4]) {
     printf("        DstStrides: Row=0x%08x Plane=0x%08x Depth=0x%08x "
            "Group=0x%08x\n",

@@ -743,11 +743,12 @@ Feeds tile data from DRAM into the Convolution/NE pipeline for up to two sources
 
 #### DMAConfig (Words 0-1, one per source)
 * **enable** (`bit [0]`): Enable this source's DMA.
-* **dsid_cache_hint** (`bits [7:5]`): Dataset ID / cache hint selector.
+* **cache hint** (`bits [7:4]`): The first of three cache hints (encoding under WrapCfg). The parsers print `bits [7:5]` as `DSID/Hint`, which carries the same information because bit 4 is `0` in all four codes.
 * **user_tag** (`bits [23:16]`): User-defined tag value.
 * **dependency_interval** (`bits [27:24]`) / **dependency_mode** (`bits [29:28]`): Cross-task dependency throttling.
 
 #### WrapCfg (Words 2-3, one per source)
+* **cache hints** (`bits [3:0]` and `bits [7:4]`): Two `ZinMirCacheHint` values, each encoded `0xE` = `ALLOC`, `0x2` = `NOALLOC`, `0x4` = `DROP`, `0xC` = `DEPRI`. `SetTileDmaSrc1CacheHint` takes three hints and puts the first in `DMAConfig` `bits [7:4]` and the other two here; what distinguishes the three is not known. Compiled `h14`-`h19` files hold only these four values (`0xce` is the most common byte).
 * **wrap_cfg_dim** (`bits [10:8]`): Which tensor dimension wraps.
 * **wrap_static** (`bits [31:16]`): Static wrap-length value.
 
@@ -800,6 +801,12 @@ Writes tile results from the pipeline back out to DRAM. Only one destination str
 * **en** (`bit [0]`): Enable the destination DMA.
 * **dataset_id** (`bits [15:8]`): Dataset ID (same concept as TileDMA Source's `dsid_cache_hint`, but a full byte here).
 * **user_tag** (`bits [23:16]`): User-defined tag value.
+
+#### DstWrapCfg (Word 1, `0x5104`)
+Wrap axis in `bits [10:8]` and static wrap length in `bits [31:16]`, as in TileDMA Source. No compiled file here writes it.
+
+#### DstBase (Words 2-3, `0x5108`-`0x510C`)
+The destination address: low word (`bits [31:6]`, 64-byte aligned), then high word. The low word is `0` for many tasks.
 
 #### DstStrides (Words 4-7, `0x5110`-`0x511C`)
 `row_stride`/`plane_stride`/`depth_stride`/`group_stride` — plain unshifted byte strides (64B units), printed raw.

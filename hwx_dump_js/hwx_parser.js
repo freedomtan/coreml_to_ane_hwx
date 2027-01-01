@@ -152,43 +152,57 @@ function parseHwxFile(arrayBuffer) {
   let taskNum = 0;
 
   if (cpusubtype < 5) {
-    // H13 or earlier linked list traversal
+    // H13 or earlier: chains of tasks linked by next_pointer.
     let offset = 0;
+    let prevNextSize = 0; // 0 at the head of a chain
     const total_len = textSection.size;
-    
+    const u32 = (at) => view.getUint32(taskOffset + at, true);
+
     while (offset + 40 <= total_len) {
-      const tid_and_flags = view.getUint32(taskOffset + offset, true);
-      const exe_cycles_raw = view.getUint32(taskOffset + offset + 4, true);
-      const log_events = view.getUint32(taskOffset + offset + 8, true);
-      const next_pointer = view.getUint32(taskOffset + offset + 28, true);
-      
-      if (next_pointer === 0 && exe_cycles_raw === 0 && log_events === 0) {
-        break; // End of tasks / zero padding
+      const next_pointer = u32(offset + 28);
+      if (next_pointer === 0 && (u32(offset + 4) & 0xFFFF) === 0 && (u32(offset + 8) & 0xFFFFFF) === 0) {
+        break; // zero padding
       }
 
-      // Determine task size in words
-      let taskSizeWords = 0;
+      // A chain's last task has no next_pointer to bound it. Its length in words is
+      // the previous task's next_size + 1.
+      const rest = (total_len - offset) >> 2;
+      let taskSizeWords = rest;
       if (next_pointer > offset + 40) {
-        taskSizeWords = (next_pointer - offset) / 4;
-      } else {
-        taskSizeWords = (total_len - offset) / 4;
+        taskSizeWords = (next_pointer - offset) >> 2;
+      } else if (prevNextSize) {
+        taskSizeWords = prevNextSize + 1;
       }
+      taskSizeWords = Math.min(taskSizeWords, rest);
 
+      const parsedTask = parseH13Task(view, taskOffset + offset, taskSizeWords);
       const taskSizeInBytes = taskSizeWords * 4;
       const taskRawBytes = new Uint8Array(arrayBuffer, taskOffset + offset, taskSizeInBytes);
-      
-      const parsedTask = parseH13Task(view, taskOffset + offset, taskSizeWords);
       parsedTask.taskIndex = taskNum++;
       parsedTask.fileOffset = taskOffset + offset;
       parsedTask.sizeBytes = taskSizeInBytes;
       parsedTask.rawHex = Array.from(taskRawBytes).map(b => b.toString(16).padStart(2, "0").toUpperCase()).join(" ");
-
       tasks.push(parsedTask);
+      prevNextSize = parsedTask.header.next_size;
 
-      if (next_pointer === 0 || next_pointer <= offset) {
-        break;
+      if (next_pointer > offset) {
+        offset = next_pointer;
+        continue;
       }
-      offset = next_pointer;
+
+      // Chain end. A file can hold several chains at 0x100-aligned offsets.
+      let pos = (offset + 0x200 + 0xFF) & ~0xFF;
+      let found = false;
+      for (; pos + 0x200 < total_len; pos += 0x100) {
+        const n = u32(pos + 28);
+        if (n > pos && n - pos <= 0x1000) {
+          found = true;
+          break;
+        }
+      }
+      if (!found) break;
+      offset = pos;
+      prevNextSize = 0;
     }
   } else {
     // H14+ sequential tasks with 16-byte alignment
@@ -339,141 +353,82 @@ function decodeInstructionStream(view, taskOffset, taskSizeWords, cpusubtype) {
   };
 }
 
-// Parse H13 Task descriptor at fixed offsets
+// Decode one H13 task: a 40-byte header followed by a register-write stream.
+// Each task starts with an empty register file.
 function parseH13Task(view, taskOffset, taskSizeWords) {
-  // Read H13 Task Descriptor Header
-  const tid_and_flags = view.getUint32(taskOffset + 0, true);
-  const exe_cycles_raw = view.getUint32(taskOffset + 4, true);
-  const log_events = view.getUint32(taskOffset + 8, true);
-  const exceptions = view.getUint32(taskOffset + 12, true);
-  const debug_log_events = view.getUint32(taskOffset + 16, true);
-  const debug_exceptions = view.getUint32(taskOffset + 20, true);
-  const control_flags = view.getUint32(taskOffset + 24, true);
-  const next_pointer = view.getUint32(taskOffset + 28, true);
-  const bank_enables = view.getUint32(taskOffset + 32, true);
-  const kbank_enables = view.getUint32(taskOffset + 36, true);
+  const u32 = (at) => view.getUint32(taskOffset + at, true);
+  const tid_and_flags = u32(0);
+  const exe_cycles_raw = u32(4);
 
-  const tid = tid_and_flags & 0xFFFF;
-  const nid = (tid_and_flags >> 16) & 0xFF;
-  const lnid = (tid_and_flags >> 24) & 1;
-  const eon = (tid_and_flags >> 25) & 1;
-  const exe_cycles = exe_cycles_raw & 0xFFFF;
-  const next_size = (exe_cycles_raw >> 16) & 0x1FF;
-
-  // Register Blocks at fixed TD offsets
-  const H13_COMMON_BLOCK = 0x128;
-  const H13_L2_BLOCK = 0x1E0;
-  const H13_PE_BLOCK = 0x22C;
-  const H13_NE_BLOCK = 0x240;
-  const H13_TILEDMA_SRC_BLOCK = 0x16C;
-  const H13_TILEDMA_DST_BLOCK = 0x258;
-  const H13_KERNELDMA_BLOCK = 0x02C;
-
-  // Unpack dimensions and config from Common Block
-  const indim = view.getUint32(taskOffset + H13_COMMON_BLOCK + 0, true);
-  const chcfg = view.getUint32(taskOffset + H13_COMMON_BLOCK + 8, true);
-  const inch = view.getUint32(taskOffset + H13_COMMON_BLOCK + 12, true);
-  const outch = view.getUint32(taskOffset + H13_COMMON_BLOCK + 16, true);
-  const outdim = view.getUint32(taskOffset + H13_COMMON_BLOCK + 20, true);
-  const conv = view.getUint32(taskOffset + H13_COMMON_BLOCK + 28, true);
-
-  const win = indim & 0x7FFF;
-  const hin = (indim >> 16) & 0x7FFF;
-  const wout = outdim & 0x7FFF;
-  const hout = (outdim >> 16) & 0x7FFF;
-  const cin = inch & 0x1FFFF;
-  const cout = outch & 0x1FFFF;
-
-  const in_fmt = chcfg & 0x3;
-  const out_fmt = (chcfg >> 4) & 0x3;
-  const formatNames = ["INT8", "UINT8", "FLOAT16", "Unknown"];
-  const inFmtName = formatNames[in_fmt] || "Unknown";
-  const outFmtName = formatNames[out_fmt] || "Unknown";
-
-  const kw = conv & 0x1F;
-  const kh = (conv >> 5) & 0x1F;
-  const sx = (conv >> 13) & 0x3;
-  const sy = (conv >> 15) & 0x3;
-
-  // L2 Addresses
-  const l2_src1 = view.getUint32(taskOffset + H13_L2_BLOCK + 8, true); // SourceBase
-  const l2_res = view.getUint32(taskOffset + H13_L2_BLOCK + 13 * 4, true); // ResultBase
-
-  // Neural Engine config
-  const ne_maccfg = view.getUint32(taskOffset + H13_NE_BLOCK + 4, true); // MacCfg
-  const activeNE = ne_maccfg & 0x7;
-  const smallSrc = (ne_maccfg >> 3) & 1;
-  const neOpMode = (ne_maccfg >> 10) & 0xF;
-  const biasEn = (ne_maccfg >> 16) & 1;
-  const nlMode = (ne_maccfg >> 20) & 0xF;
-
-  const opModeNames = { 0x0: "Conv", 0x1: "Bypass", 0x2: "MatMul" };
-  const nlModeNames = { 0x0: "None", 0x1: "ReLU", 0x2: "ReLU6", 0x3: "Sigmoid", 0x4: "Tanh", 0x5: "GELU" };
-
-  // Planar Engine config
-  const pe_cfg = view.getUint32(taskOffset + H13_PE_BLOCK + 0, true);
-  const peEn = (pe_cfg >> 1) & 1;
-  const peOpMode = (pe_cfg >> 2) & 7;
-  const peOpNames = { 0x0: "Add", 0x1: "Multiply", 0x2: "Max", 0x3: "Min", 0x4: "Subtract" };
-  const peOpModeName = peEn ? (peOpNames[peOpMode] || `Unknown(${toHex(peOpMode, 1)})`) : "None";
-
-  // TileDMA buffers
-  const tdma_src_base = view.getUint32(taskOffset + H13_TILEDMA_SRC_BLOCK + 8, true); // BaseAddr
-  const tdma_dst_base = view.getUint32(taskOffset + H13_TILEDMA_DST_BLOCK + 4, true); // BaseAddr
-
-  // Build simulated running state for displaying registers
-  const tempState = {
-    values: new Uint32Array(8192),
-    valid: new Uint8Array(8192)
+  // H13 addresses are byte addresses; KernelDMA sits at 0x1F800.
+  const state = {
+    values: new Uint32Array(0x8000),
+    valid: new Uint8Array(0x8000),
+    subtype: 4
   };
-
-  // Helper to copy block data to tempState
-  const mapH13Block = (tdOffset, hwBase, count) => {
-    for (let word = 0; word < count; word++) {
-      const addr = hwBase + word;
-      tempState.values[addr] = view.getUint32(taskOffset + tdOffset + word * 4, true);
-      tempState.valid[addr] = 1;
+  let i = 10;
+  while (i < taskSizeWords) {
+    const hdr = u32(4 * i++);
+    if (hdr === 0) continue;
+    const addr = (hdr & 0x3FFFFFF) >>> 2;
+    for (let j = 0; j <= (hdr >>> 26) && i < taskSizeWords; j++, i++) {
+      if (addr + j < state.values.length) {
+        state.values[addr + j] = u32(4 * i);
+        state.valid[addr + j] = 1;
+      }
     }
-  };
+  }
 
-  // Map each block into virtual H13 registers
-  mapH13Block(H13_COMMON_BLOCK, 0x0000, 16);
-  mapH13Block(H13_L2_BLOCK, 0x4800, 16);
-  mapH13Block(H13_PE_BLOCK, 0x8800, 4);
-  mapH13Block(H13_NE_BLOCK, 0xC800, 5);
-  mapH13Block(H13_TILEDMA_SRC_BLOCK, 0x13800, 24);
-  mapH13Block(H13_TILEDMA_DST_BLOCK, 0x17800, 7);
-  mapH13Block(H13_KERNELDMA_BLOCK, 0x1F800, 5);
+  // Field positions follow ane_hwx_regs.h's H13 structs.
+  const reg = (byteBase, word) => state.values[(byteBase >> 2) + word];
+  const has = (byteBase, word) => state.valid[(byteBase >> 2) + word] === 1;
+  const COMMON = 0x0000, L2 = 0x4800, PE = 0x8800, NE = 0xC800;
+  const TSRC = 0x13800, TDST = 0x17800;
+
+  const indim = reg(COMMON, 0), chcfg = reg(COMMON, 2), outdim = reg(COMMON, 5);
+  const conv = reg(COMMON, 7), common = reg(COMMON, 13);
+  const kw = conv & 0x1F, kh = (conv >> 5) & 0x1F;
+  const kcfg = reg(NE, 0), mcfg = reg(NE, 1), pecfg = reg(PE, 0);
+  const peEn = (pecfg >> 1) & 1;
+  const peOpNames = ["Add", "Multiply", "Max", "Min", "Subtract"];
+  const yesNo = (b) => b ? "YES" : "NO";
 
   return {
     header: {
-      tid,
-      nid,
-      lnid,
-      eon,
-      exe_cycles,
-      next_size,
-      next_pointer,
-      bank_enables,
-      kbank_enables,
+      tid: tid_and_flags & 0xFFFF,
+      nid: (tid_and_flags >> 16) & 0xFF,
+      lnid: (tid_and_flags >> 24) & 1,
+      eon: (tid_and_flags >> 25) & 1,
+      exe_cycles: exe_cycles_raw & 0xFFFF,
+      next_size: (exe_cycles_raw >>> 16) & 0x1FF,
+      next_pointer: u32(28),
+      bank_enables: u32(32),
+      kbank_enables: u32(36),
       task_size: taskSizeWords
     },
     decodedInfo: {
-      inputDim: { W: win, H: hin, C: cin },
-      outputDim: { W: wout, H: hout, C: cout },
-      inFormat: inFmtName,
-      outFormat: outFmtName,
-      conv: kw || kh ? { KW: kw, KH: kh, SX: sx, SY: sy } : null,
-      l2: { Src1Base: l2_src1, ResBase: l2_res },
+      inputDim: { W: indim & 0x7FFF, H: (indim >> 16) & 0x7FFF, C: reg(COMMON, 3) & 0x1FFFF },
+      outputDim: { W: outdim & 0x7FFF, H: (outdim >> 16) & 0x7FFF, C: reg(COMMON, 4) & 0x1FFFF },
+      inFormat: has(COMMON, 2) ? getChFmtName(chcfg & 3) : "Unknown",
+      outFormat: has(COMMON, 2) ? getChFmtName((chcfg >> 4) & 3) : "Unknown",
+      conv: kw || kh ? { KW: kw, KH: kh, SX: (conv >> 13) & 3, SY: (conv >> 15) & 3,
+                         PL: (conv >> 17) & 0x1F, PT: (conv >> 22) & 0x1F } : null,
+      l2: { Src1Base: reg(L2, 2) & 0x1FFFF0, ResBase: reg(L2, 13) & 0x1FFFF0 },
       ne: {
-        activeNE,
-        smallSrc,
-        opMode: opModeNames[neOpMode] || `Unknown(${toHex(neOpMode, 1)})`,
-        biasEn,
-        activation: nlModeNames[nlMode] || `Unknown(${toHex(nlMode, 1)})`
+        activeNE: (common >> 19) & 7,
+        smallSrc: (common >> 2) & 3,
+        opMode: mcfg & 0xF,
+        biasEn: yesNo((mcfg >> 5) & 1),
+        activation: (mcfg >> 16) & 3,
+        kfmt: getChFmtName(kcfg & 3),
+        pen: yesNo((kcfg >> 2) & 1),
+        sen: yesNo((kcfg >> 8) & 1),
+        reuse: yesNo((kcfg >> 10) & 1),
+        kernelMode: (mcfg >> 4) & 1,
+        binPoint: (mcfg >> 9) & 0xF
       },
       pe: {
-        opMode: peOpModeName,
+        opMode: peEn ? (peOpNames[(pecfg >> 2) & 7] || "Unknown") : "None",
         poolMode: "None",
         lutEn: "NO",
         cond: "None",
@@ -481,11 +436,12 @@ function parseH13Task(view, taskOffset, taskSizeWords) {
         active: peEn === 1
       },
       tileDma: {
-        SrcBase: tdma_src_base,
-        DstBase: tdma_dst_base
+        // 64-byte aligned addresses: the field starts at bit 6.
+        SrcBase: (reg(TSRC, 2) & 0xFFFFFFC0) >>> 0,
+        DstBase: (reg(TDST, 1) & 0xFFFFFFC0) >>> 0
       }
     },
-    activeRegisters: dumpState(tempState)
+    activeRegisters: dumpState(state)
   };
 }
 
@@ -895,13 +851,13 @@ function getBlockName(addr, subtype) {
     if (addr >= 0x0640 && addr < 0x0740) return "KernelDMA";
   } else {
     // H13 (virtual addresses)
-    if (addr >= 0x0000 && addr < 0x4800) return "Common";
-    if (addr >= 0x4800 && addr < 0x8800) return "L2 Cache";
-    if (addr >= 0x8800 && addr < 0xC800) return "Planar Engine";
-    if (addr >= 0xC800 && addr < 0x13800) return "Neural Engine";
-    if (addr >= 0x13800 && addr < 0x17800) return "TileDMA Src";
-    if (addr >= 0x17800 && addr < 0x1F800) return "TileDMA Dst";
-    if (addr >= 0x1F800) return "KernelDMA";
+    if (addr >= 0x0000 && addr < 0x1200) return "Common";
+    if (addr >= 0x1200 && addr < 0x2200) return "L2 Cache";
+    if (addr >= 0x2200 && addr < 0x3200) return "Planar Engine";
+    if (addr >= 0x3200 && addr < 0x4E00) return "Neural Engine";
+    if (addr >= 0x4E00 && addr < 0x5E00) return "TileDMA Src";
+    if (addr >= 0x5E00 && addr < 0x7E00) return "TileDMA Dst";
+    if (addr >= 0x7E00) return "KernelDMA";
   }
   return "Unknown Block";
 }

@@ -15,6 +15,7 @@ static void recover_dimensions_from_l2_cache(const hwx_state_t *state,
                                              uint32_t *inw, uint32_t *inh, uint32_t *inc);
 static void parse_instruction_stream_h13(const uint8_t *ptr, size_t total_len,
                                          uint32_t offset, const ane_header_h13_t *td,
+                                         uint32_t prev_next_size,
                                          hwx_state_t *state);
 static void parse_instruction_stream_h16(const uint8_t *ptr, uint32_t offset,
                                          const ane_header_h16_t *hdr,
@@ -2662,6 +2663,7 @@ void report_hwx_state_json(const hwx_state_t *state) {
 // Parse H13 (older) instruction stream format
 static void parse_instruction_stream_h13(const uint8_t *ptr, size_t total_len,
                                          uint32_t offset, const ane_header_h13_t *td,
+                                         uint32_t prev_next_size,
                                          hwx_state_t *state) {
   if (offset + sizeof(ane_header_h13_t) > total_len) {
     return;
@@ -2677,6 +2679,13 @@ static void parse_instruction_stream_h13(const uint8_t *ptr, size_t total_len,
   if (td->next_pointer > offset + sizeof(ane_header_h13_t)) {
     uint32_t td_words =
         (td->next_pointer - offset - sizeof(ane_header_h13_t)) / 4;
+    if (td_words < num_words) {
+      num_words = td_words;
+    }
+  } else if (prev_next_size) {
+    // A chain's last task has no next_pointer to bound it. Its length in words is
+    // the previous task's next_size + 1.
+    uint32_t td_words = prev_next_size + 1 - sizeof(ane_header_h13_t) / 4;
     if (td_words < num_words) {
       num_words = td_words;
     }
@@ -2774,6 +2783,7 @@ void decode_ane_td(const uint8_t *ptr, size_t total_len, uint32_t subtype,
                    BOOL dump_reg_blocks, BOOL dump_json) {
   uint32_t offset = 0;
   int task_idx = 0;
+  uint32_t prev_next_size = 0;  // 0 at the head of a chain
 
   while (offset + sizeof(ane_header_h13_t) <= total_len) {
     const ane_header_h13_t *td = (const ane_header_h13_t *)(ptr + offset);
@@ -2805,7 +2815,9 @@ void decode_ane_td(const uint8_t *ptr, size_t total_len, uint32_t subtype,
     state.subtype = subtype;
 
     // Parse instruction stream
-    parse_instruction_stream_h13(ptr, total_len, offset, td, &state);
+    parse_instruction_stream_h13(ptr, total_len, offset, td, prev_next_size,
+                                 &state);
+    prev_next_size = td->next_size;
 
     if (offset + sizeof(ane_header_h13_t) <= total_len) {
       if (dump_json) {
@@ -2834,6 +2846,7 @@ void decode_ane_td(const uint8_t *ptr, size_t total_len, uint32_t subtype,
       if (!dump_json)
         printf("      [CHAIN START @ 0x%x]\n", found);
       offset = found;
+      prev_next_size = 0;
       continue;
     }
     offset = td->next_pointer;

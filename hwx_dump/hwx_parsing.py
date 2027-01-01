@@ -836,7 +836,7 @@ def print_l2_h13(state):
         s = state.values[base + 1]
         print(f"        L2 SourceCfg: Type={s&3} Dep={(s>>2)&3} DMAFmt={get_l2_dma_fmt_name((s>>6)&3)} Intrlv={(s>>8)&0xf} CmpV={(s>>12)&0xf} OffCh={(s>>16)&7}")
     if state.valid[base + 2]:
-        print(f"        L2 Src1: Base=0x{state.values[base+2]&0x1ffff:05x} ChanStride=0x{state.values[base+3]&0x1ffff:05x} RowStride=0x{state.values[base+4]&0x1ffff:05x}")
+        print(f"        L2 Src1: Base=0x{(state.values[base+2]>>4)&0x1ffff:05x} ChanStride=0x{(state.values[base+3]>>4)&0x1ffff:05x} RowStride=0x{(state.values[base+4]>>4)&0x1ffff:05x}")
     if state.valid[base + 12]:
         r = state.values[base + 12]
         print(f"        L2 ResultCfg: Type={r&3} Bfr={(r>>2)&3} DMAFmt={get_l2_dma_fmt_name((r>>6)&3)} Intrlv={(r>>8)&0xf} CmpV={(r>>12)&0xf} OffCh={(r>>16)&7}")
@@ -878,7 +878,7 @@ def print_tiledmasrc_h13(state):
         c = state.values[base]
         print(f"        Src1DMAConfig: En={c&1} CacheHint={(c>>4)&0xf} DepMode={(c>>16)&0xf}")
     if state.valid[base + 2]:
-        print(f"        Src1Strides: Base=0x{state.values[base+2]&0x3ffffff:05x} Row=0x{state.values[base+3]&0x3ffffff:05x} Plane=0x{state.values[base+4]&0x3ffffff:05x} Depth=0x{state.values[base+5]&0x3ffffff:05x} Group=0x{state.values[base+6]&0x3ffffff:05x}")
+        print(f"        Src1Strides: Base=0x{state.values[base+2]>>6:05x} Row=0x{state.values[base+3]>>6:05x} Plane=0x{state.values[base+4]>>6:05x} Depth=0x{state.values[base+5]>>6:05x} Group=0x{state.values[base+6]>>6:05x}")
     if state.valid[base + 14]:
         f = state.values[base + 14]
         print(f"        Src1Fmt: FmtMode={f&3} Trunc={(f>>4)&3} Shift={(f>>8)&1} MemFmt={(f>>12)&3} OffCh={(f>>16)&7} Intrlv={(f>>24)&0xf} CmpV={(f>>28)&0xf}")
@@ -890,7 +890,7 @@ def print_tiledmadst_h13(state):
         c = state.values[base]
         print(f"        DstDMAConfig: En={c&1} CacheHint={(c>>4)&0xf} L2BfrMode={(c>>24)&1} BypassEOW={(c>>25)&1}")
     if state.valid[base + 1]:
-        print(f"        DstStrides: Base=0x{state.values[base+1]&0x3ffffff:05x} Row=0x{state.values[base+2]&0x3ffffff:05x} Plane=0x{state.values[base+3]&0x3ffffff:05x} Depth=0x{state.values[base+4]&0x3ffffff:05x} Group=0x{state.values[base+5]&0x3ffffff:05x}")
+        print(f"        DstStrides: Base=0x{state.values[base+1]>>6:05x} Row=0x{state.values[base+2]>>6:05x} Plane=0x{state.values[base+3]>>6:05x} Depth=0x{state.values[base+4]>>6:05x} Group=0x{state.values[base+5]>>6:05x}")
     if state.valid[base + 6]:
         f = state.values[base + 6]
         print(f"        DstFmt: FmtMode={f&3} Trunc={(f>>4)&3} Shift={(f>>8)&1} MemFmt={(f>>12)&3} OffCh={(f>>16)&7} ZPLast={(f>>21)&1} ZPFirst={(f>>20)&1} Intrlv={(f>>24)&0xf} CmpV={(f>>28)&0xf}")
@@ -898,14 +898,13 @@ def print_tiledmadst_h13(state):
 def print_kerneldmasrc_h13(state):
     print("        --- KernelDMASrc (0x1F800) ---")
     base = H13_KERNELDMA_START // 4
+    # Word positions of ane_kerneldmasrc_h13_t: config 2, base 18, size 34.
     for i in range(16):
-        if base + i < len(state.valid) and state.valid[base + i]:
-            cfg = state.values[base + i]
-            en = cfg & 1
-            if en:
-                cbase = state.values[base + 16 + i]
-                csz = state.values[base + 32 + i]
-                print(f"        Coeff[{i}]: En=1 CacheHint={(cfg>>4)&0xf} Base=0x{cbase:08x} Size=0x{csz:08x}")
+        cfg = state.values[base + 2 + i]
+        if cfg & 1:
+            cbase = state.values[base + 18 + i] >> 6  # 64-byte units
+            csz = state.values[base + 34 + i]
+            print(f"        Coeff[{i}]: En=1 CacheHint={(cfg>>4)&0xf} Base=0x{cbase:08x} Size=0x{csz:08x}")
 
 # H14 decoders
 def print_common_h14(state):
@@ -2428,6 +2427,7 @@ def decode_ane_td(section_data, subtype, dump_reg_blocks, dump_json):
     offset = 0
     task_idx = 0
     total_len = len(section_data)
+    prev_next_size = 0  # 0 at the head of a chain
     
     # sizeof(ane_header_h13_t) is 40 bytes (0x28)
     while offset + 40 <= total_len:
@@ -2483,6 +2483,11 @@ def decode_ane_td(section_data, subtype, dump_reg_blocks, dump_json):
             limit_words = (next_pointer - offset - 40) // 4
             if limit_words < td_words:
                 td_words = limit_words
+        elif prev_next_size:
+            # A chain's last task has no next_pointer to bound it. Its length in words is
+            # the previous task's next_size + 1.
+            td_words = min(td_words, prev_next_size + 1 - 10)
+        prev_next_size = next_size
                 
         w_idx = 0
         while w_idx < td_words:
@@ -2524,6 +2529,7 @@ def decode_ane_td(section_data, subtype, dump_reg_blocks, dump_json):
             if not dump_json:
                 print(f"      [CHAIN START @ 0x{found:x}]")
             offset = found
+            prev_next_size = 0
             continue
         offset = next_pointer
 

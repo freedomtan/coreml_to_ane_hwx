@@ -956,25 +956,6 @@ def print_common_h14(state):
     fill_lower = (mac >> 29) & 0x1
     print(f"        MacCfg: TaskType={task_type} ({task_name}) ActiveNE={active_ne} SmallSrc={small_src} OutTrans={out_trans} FillLowerNE={fill_lower}")
 
-def print_l2_h14(state):
-    print("        --- L2 Cache (0x0500) ---")
-    base = H14_L2_START // 4
-    if not state.valid[base] and not state.valid[base + 1]:
-        return
-    ctrl = state.values[base + 0]
-    scfg1 = state.values[base + 1]
-    scfg2 = state.values[base + 2]
-    sbase = state.values[base + 3]
-    rcfg = state.values[base + 13]
-    rbase = state.values[base + 14]
-    
-    print(f"        L2Ctrl: Src1ReLU={(ctrl>>0)&1} PaddingMode={(ctrl>>2)&3} Src2ReLU={(ctrl>>4)&1}")
-    print(f"        Src1Cfg: Type={(scfg1>>0)&3} DMAFmt={get_l2_dma_fmt_name((scfg1>>6)&3)} Intrlv={(scfg1>>8)&0xF} AliasConvSrc={(scfg1>>4)&1}")
-    print(f"        Src2Cfg: Type={(scfg2>>0)&3} DMAFmt={get_l2_dma_fmt_name((scfg2>>6)&3)} Intrlv={(scfg2>>8)&0xF}")
-    print(f"        Src1Base: 0x{sbase:05x}")
-    print(f"        ResultCfg: Type={(rcfg>>0)&3} DMAFmt={get_l2_dma_fmt_name((rcfg>>6)&3)} Intrlv={(rcfg>>8)&0xF}")
-    print(f"        ResultBase: 0x{rbase:05x}")
-
 def print_pe_h14(state):
     base = H14_PE_START // 4
     # Check if any of the 5 PE registers was written
@@ -1039,63 +1020,6 @@ def print_pe_h15(state):
         quant = state.values[base + 14]
         print(f"        Quant: Src1ZP={(quant>>0)&0xFF} Src2ZP={(quant>>8)&0xFF} OutZP={(quant>>16)&0xFF}")
 
-def print_ne_h14(state):
-    print("        --- Neural Engine (0x0D00) ---")
-    base = H14_NE_START // 4
-    kcfg = state.values[base + 0]
-    mcfg = state.values[base + 1]
-    bias = state.values[base + 2]
-    ps = state.values[base + 3]
-    rmode = state.values[base + 4]
-    
-    print(f"        KernelCfg: Fmt={get_kernel_fmt_name((kcfg>>0)&3)} PalEn={(kcfg>>2)&1} SparseEn={(kcfg>>8)&1} Reuse={(kcfg>>10)&1}")
-    print(f"        MacCfg: OpMode={get_ne_op_mode_name((mcfg>>0)&7)} KMode={(mcfg>>3)&1} BiasEn={(mcfg>>4)&1} BinPoint={(mcfg>>8)&0x3F} NLMode={(mcfg>>16)&3}")
-    if state.valid[base + 2]:
-        print(f"        NEBias: 0x{bias:08x}")
-    if state.valid[base + 3]:
-        print(f"        NEPostScale: 0x{ps:08x}")
-    if state.valid[base + 4]:
-        print(f"        RoundMode: Mode={(rmode>>0)&3} IntBits={(rmode>>4)&0x1F}")
-
-def print_tiledmasrc_h14(state):
-    print("        --- TileDMA Source (0x1100) ---")
-    base = H14_TILEDMA_SRC_START // 4
-    s1cfg = state.values[base + 0]
-    s1base = state.values[base + 4]
-    s1row = state.values[base + 5]
-    s1ch = state.values[base + 6]
-    s1fmt = state.values[base + 14]
-    s2cfg = state.values[base + 1]
-    s2base = state.values[base + 9]
-    s2row = state.values[base + 10]
-    s2fmt = state.values[base + 15]
-    
-    print(f"        Src1: En={(s1cfg>>0)&1} DataSetId={(s1cfg>>8)&0xFF} CacheHint={(s1cfg>>4)&0xF} Base=0x{s1base>>6:06x} Row=0x{s1row>>6:06x} Ch=0x{s1ch>>6:06x}")
-    print(f"        Src1Fmt: Mode={(s1fmt>>0)&3} MemFmt={(s1fmt>>12)&3} Intrlv={(s1fmt>>24)&0xF}")
-    if state.valid[base + 1]:
-        print(f"        Src2: En={(s2cfg>>0)&1} DataSetId={(s2cfg>>8)&0xFF} Base=0x{s2base>>6:06x} Row=0x{s2row>>6:06x}")
-        print(f"        Src2Fmt: Mode={(s2fmt>>0)&3} MemFmt={(s2fmt>>12)&3} Intrlv={(s2fmt>>24)&0xF}")
-
-def print_tiledmadst_h14(state):
-    print("        --- TileDMA Destination (0x1500) ---")
-    base = H14_TILEDMA_DST_START // 4
-    cfg = state.values[base + 0]
-    base_val = state.values[base + 1]
-    row = state.values[base + 2]
-    plane = state.values[base + 3]
-    depth = state.values[base + 4]
-    group = state.values[base + 5]
-    fmt = state.values[base + 6]
-    pxoff = state.values[base + 7]
-    
-    print(f"        DstCfg: En={(cfg>>0)&1} DataSetId={(cfg>>8)&0xFF} CacheHint={(cfg>>4)&0xF}")
-    print(f"        DstBase: 0x{base_val>>6:06x} RowStride=0x{row>>6:06x} PlaneStride=0x{plane>>6:06x}")
-    if depth or group:
-        print(f"        DstDepthStride=0x{depth>>6:06x} GroupStride=0x{group>>6:06x}")
-    print(f"        DstFmt: Mode={(fmt>>0)&3} MemFmt={(fmt>>12)&3}")
-    if pxoff:
-        print(f"        DstPixelOffset: 0x{pxoff&0xFFFF:04x}")
-
 def print_kerneldmasrc_h14(state):
     print("        --- KernelDMA Source (0x1900) ---")
     base = H14_KERNELDMA_START // 4
@@ -1115,67 +1039,6 @@ def print_kerneldmasrc_h14(state):
             print(f"        Coeff[{i}]: En=1 DataSetId={(ccfg>>8)&0xFF} CacheHint={(ccfg>>4)&0xF} Base=0x{cbase>>6:08x} Size=0x{csz>>6:08x}")
 
 # H15 decoders
-def print_l2_h15(state):
-    print("        --- L2 Cache (0x4100) ---")
-    base = H16_L2_START // 4
-    if not state.valid[base] and not state.valid[base + 1]:
-        return
-    ctrl = state.values[base + 0]
-    scfg1 = state.values[base + 1]
-    scfg2 = state.values[base + 2]
-    sbase = state.values[base + 3]
-    rcfg = state.values[base + 13]
-    rbase = state.values[base + 14]
-    
-    print(f"        L2Ctrl: Src1ReLU={(ctrl>>0)&1} PaddingMode={(ctrl>>2)&3} Src2ReLU={(ctrl>>4)&1}")
-    print(f"        Src1Cfg: Type={(scfg1>>0)&3} DMAFmt={get_l2_dma_fmt_name((scfg1>>6)&3)} Intrlv={(scfg1>>8)&0xF} AliasConvSrc={(scfg1>>4)&1}")
-    print(f"        Src2Cfg: Type={(scfg2>>0)&3} DMAFmt={get_l2_dma_fmt_name((scfg2>>6)&3)} Intrlv={(scfg2>>8)&0xF}")
-    print(f"        Src1Base: 0x{sbase:05x}")
-    if state.valid[base + 8]:
-        print(f"        Src2Base: 0x{state.values[base + 8]:05x}")
-    print(f"        ResultCfg: Type={(rcfg>>0)&3} DMAFmt={get_l2_dma_fmt_name((rcfg>>6)&3)} Intrlv={(rcfg>>8)&0xF}")
-    print(f"        ResultBase: 0x{rbase:05x}")
-
-
-def print_tiledmasrc_h15(state):
-    print("        --- TileDMA Source (0x4D00) ---")
-    base = H16_TILEDMA_SRC_START // 4
-    s1cfg = state.values[base + 0]
-    s1base = state.values[base + 4]
-    s1row = state.values[base + 5]
-    s1ch = state.values[base + 6]
-    s1fmt = state.values[base + 14]
-    s2cfg = state.values[base + 1]
-    s2base = state.values[base + 9]
-    s2row = state.values[base + 10]
-    s2fmt = state.values[base + 15]
-    
-    print(f"        Src1: En={(s1cfg>>0)&1} DataSetId={(s1cfg>>8)&0xFF} CacheHint={(s1cfg>>4)&0xF} Base=0x{s1base>>6:06x} Row=0x{s1row>>6:06x} Ch=0x{s1ch>>6:06x}")
-    print(f"        Src1Fmt: Mode={(s1fmt>>0)&3} MemFmt={(s1fmt>>12)&3} Intrlv={(s1fmt>>24)&0xF}")
-    if state.valid[base + 1]:
-        print(f"        Src2: En={(s2cfg>>0)&1} DataSetId={(s2cfg>>8)&0xFF} Base=0x{s2base>>6:06x} Row=0x{s2row>>6:06x}")
-        print(f"        Src2Fmt: Mode={(s2fmt>>0)&3} MemFmt={(s2fmt>>12)&3} Intrlv={(s2fmt>>24)&0xF}")
-
-def print_tiledmadst_h15(state):
-    print("        --- TileDMA Destination (0x5100) ---")
-    base = H16_TILEDMA_DST_START // 4
-    cfg = state.values[base + 0]
-    base_val = state.values[base + 1]
-    row = state.values[base + 2]
-    plane = state.values[base + 3]
-    depth = state.values[base + 4]
-    group = state.values[base + 5]
-    fmt = state.values[base + 6]
-    pxoff = state.values[base + 7]
-    
-    print(f"        DstCfg: En={(cfg>>0)&1} DataSetId={(cfg>>8)&0xFF} CacheHint={(cfg>>4)&0xF}")
-    print(f"        DstBase: 0x{base_val>>6:06x} RowStride=0x{row>>6:06x} PlaneStride=0x{plane>>6:06x}")
-    if depth or group:
-        print(f"        DstDepthStride=0x{depth>>6:06x} GroupStride=0x{group>>6:06x}")
-    print(f"        DstFmt: Mode={(fmt>>0)&3} MemFmt={(fmt>>12)&3}")
-    if pxoff:
-        print(f"        DstPixelOffset: 0x{pxoff&0xFFFF:04x}")
-
 def print_kerneldmasrc_h15(state):
     print("        --- KernelDMA Source (0x5500) ---")
     base = H16_KERNELDMA_START // 4
@@ -2411,6 +2274,57 @@ def print_without_words(state, base, length, at, n, printer):
         arr[base + at:base + length - n] = arr[base + at + n:base + length]
     printer(view)
 
+# H14 and H15 order most registers like H16, at other word positions. Print them
+# with the H16 printer from a copy of the state rearranged into the H16 layout.
+def print_remapped(state, from_base, to_base, length, ranges, printer):
+    view = copy.copy(state)
+    view.values, view.valid = state.values[:], state.valid[:]
+    to_base //= 4
+    from_base //= 4
+    view.values[to_base:to_base + length] = [0] * length
+    view.valid[to_base:to_base + length] = [False] * length
+    for src, dst, count in ranges:
+        for i in range(count):
+            view.values[to_base + dst + i] = state.values[from_base + src + i]
+            view.valid[to_base + dst + i] = state.valid[from_base + src + i]
+    printer(view)
+
+# The H16 DMAConfig lines do not show the H14/H15 data set IDs.
+def print_data_set_ids(state, base, name, count):
+    for i in range(count):
+        if state.valid[base // 4 + i]:
+            print(f"        {name}{i + 1} DataSetId={(state.values[base // 4 + i] >> 8) & 0xFF}")
+
+def print_l2_h14(state):
+    print("        (H14: block at 0x0500, shown in the H16 layout)")
+    # H14 has one config word for both sources.
+    cfg = H14_L2_START // 4 + 1
+    print_remapped(state, H14_L2_START, H16_L2_START, 64, [(0, 0, 2), (2, 4, 10), (12, 18, 6)], print_l2_h16)
+    if state.valid[cfg]:
+        print(f"        Src2Type={(state.values[cfg] >> 23) & 3} (from the Src1Cfg word on H14)")
+
+def print_l2_h15(state):
+    print_remapped(state, H16_L2_START, H16_L2_START, 64, [(0, 0, 3), (3, 4, 10), (13, 18, 6)], print_l2_h16)
+
+def print_ne_h14(state):
+    print("        (H14: block at 0x0D00, shown in the H16 layout)")
+    print_remapped(state, H14_NE_START, H16_NE_START, 64, [(0, 0, 12)], print_ne_h16)
+
+def print_tiledmasrc_h14(state):
+    print("        (H14: block at 0x1100, shown in the H16 layout)")
+    # Metadata and compression words are not mapped.
+    print_remapped(state, H14_TILEDMA_SRC_START, H16_TILEDMA_SRC_START, 128, [(0, 0, 14), (20, 26, 2)], print_tiledmasrc_h16)
+    print_data_set_ids(state, H14_TILEDMA_SRC_START, "Src", 2)
+    print("        H14 has one source enable bit, shown in Src1DMAConfig")
+
+def print_tiledmadst_h14(state):
+    print("        (H14: block at 0x1500, shown in the H16 layout)")
+    print_remapped(state, H14_TILEDMA_DST_START, H16_TILEDMA_DST_START, 64, [(0, 0, 8), (8, 14, 1)], print_tiledmadst_h16)
+
+def print_tiledmasrc_h15(state):
+    print_tiledmasrc_h16(state)
+    print_data_set_ids(state, H16_TILEDMA_SRC_START, "Src", 2)
+
 def report_hwx_state(state, dump_reg_blocks):
     if state.instr_ver == 11:
         print_common_h14(state)
@@ -2437,7 +2351,7 @@ def report_hwx_state(state, dump_reg_blocks):
         print_pe_h15(state)
         print_l2_h15(state)
         print_tiledmasrc_h15(state)
-        print_tiledmadst_h15(state)
+        print_tiledmadst_h16(state)
         print_kerneldmasrc_h15(state)
         print_cachedma_h16(state)
         if dump_reg_blocks:

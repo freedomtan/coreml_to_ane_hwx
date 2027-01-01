@@ -721,6 +721,8 @@ Texture-cache crop window for the two sources: **s1x** (`bits [5:0]`), **s1y** (
 Feeds tile data from DRAM into the Convolution/NE pipeline for up to two sources (`Src1`/`Src2`); word numbers below are relative to the block base and describe `print_tiledmasrc_h16`. Many words in `ane_tiledmasrc_h16_t` are marked `res`/`unk` in the header and are not decoded by any parser (printed as raw hex, if at all) — only fields the parsers actually interpret are listed here.
 
 > [!IMPORTANT]
+> **H14 and H15 word numbers.** H15 TileDMA uses the H16 words and bits. H14 matches up to the strides (word 13 of Src, word 7 of Dst); its format words come six words earlier (Src 20/21, Dst 8), and its one source enable bit is in word 0. In the L2 block, H15 has no `SrcIdxCfg` or `SrcIdx` base words, so `Src1Base` is word 3, `Src2Base` 8, `ResultCfg` 13 and `ResultBase` 14. H14 also has a single source config word (1), which puts those at 2, 7, 12 and 13. The NE block of both uses the H16 layout.
+
 > **H18 and H19 shift these word numbers** (TileDMA Destination too: two registers are inserted from word 2, moving strides to 6-9 and `DstFmt` to 16). The fields inside the format words moved too (table below). In the source block, two registers are inserted from word 4: the Src1 strides start at word 6 (H16: 4), Src2 at 12 (H16: 10), `Fmt` is at 28/29 (H16: 26/27) and the Src1 crop offset at 35 (H16: 33). The numbers below are for H16/H17.
 >
 > | Format-word field | H16/H17 | H18/H19 |

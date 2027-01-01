@@ -24,7 +24,6 @@ void print_common_h13(const hwx_state_t *state);
 void print_common_h14(const hwx_state_t *state);
 void print_common_h16(const hwx_state_t *state);
 void print_l2_h13(const hwx_state_t *state);
-void print_l2_h14(const hwx_state_t *state);
 void print_l2_h16(const hwx_state_t *state);
 void print_l2_h17(const hwx_state_t *state);
 void print_l2_h18(const hwx_state_t *state);
@@ -35,13 +34,10 @@ void print_pe_h17(const hwx_state_t *state);
 void print_pe_h18(const hwx_state_t *state);
 void print_pe_index_h16(const hwx_state_t *state);
 void print_ne_h13(const hwx_state_t *state);
-void print_ne_h14(const hwx_state_t *state);
 void print_ne_h16(const hwx_state_t *state);
 void print_tiledmasrc_h13(const hwx_state_t *state);
-void print_tiledmasrc_h14(const hwx_state_t *state);
 void print_tiledmasrc_h16(const hwx_state_t *state);
 void print_tiledmadst_h13(const hwx_state_t *state);
-void print_tiledmadst_h14(const hwx_state_t *state);
 void print_tiledmadst_h16(const hwx_state_t *state);
 void print_kerneldmasrc_h13(const hwx_state_t *state);
 void print_kerneldmasrc_h14(const hwx_state_t *state);
@@ -50,10 +46,7 @@ void print_kerneldmasrc_h17(const hwx_state_t *state);
 void print_kerneldmasrc_h18(const hwx_state_t *state);
 void print_cachedma_h16(const hwx_state_t *state);
 
-void print_l2_h15(const hwx_state_t *state);
 void print_pe_h15(const hwx_state_t *state);
-void print_tiledmasrc_h15(const hwx_state_t *state);
-void print_tiledmadst_h15(const hwx_state_t *state);
 void print_kerneldmasrc_h15(const hwx_state_t *state);
 const char *get_h15_reg_name(uint32_t addr);
 const char *get_h19_reg_name(uint32_t addr);
@@ -759,33 +752,6 @@ void print_common_h14(const hwx_state_t *state) {
          active_ne, small_src, out_trans, fill_lower);
 }
 
-void print_l2_h14(const hwx_state_t *state) {
-  printf("        --- L2 Cache (0x0500) ---\n");
-  uint32_t ctrl  = state->values[H14_L2_START/4 + 0];  // 0x0500 Control
-  uint32_t scfg1 = state->values[H14_L2_START/4 + 1];  // 0x0504 Src1Cfg
-  uint32_t scfg2 = state->values[H14_L2_START/4 + 2];  // 0x0508 Src2Cfg
-  uint32_t sbase = state->values[H14_L2_START/4 + 3];  // 0x050C Src1Base
-  uint32_t rcfg  = state->values[H14_L2_START/4 + 13]; // 0x0534 ResultCfg
-  uint32_t rbase = state->values[H14_L2_START/4 + 14]; // 0x0538 ResultBase
-
-  if (!state->valid[H14_L2_START/4] && !state->valid[H14_L2_START/4 + 1])
-    return;
-
-  printf("        L2Ctrl: Src1ReLU=%u PaddingMode=%u Src2ReLU=%u\n",
-         (ctrl >> 0) & 1, (ctrl >> 2) & 3, (ctrl >> 4) & 1);
-  printf("        Src1Cfg: Type=%u DMAFmt=%s Intrlv=%u AliasConvSrc=%u\n",
-         (scfg1 >> 0) & 3, get_l2_dma_fmt_name((scfg1 >> 6) & 3),
-         (scfg1 >> 8) & 0xF, (scfg1 >> 4) & 1);
-  printf("        Src2Cfg: Type=%u DMAFmt=%s Intrlv=%u\n",
-         (scfg2 >> 0) & 3, get_l2_dma_fmt_name((scfg2 >> 6) & 3),
-         (scfg2 >> 8) & 0xF);
-  printf("        Src1Base: 0x%05x\n", sbase);
-  printf("        ResultCfg: Type=%u DMAFmt=%s Intrlv=%u\n",
-         (rcfg >> 0) & 3, get_l2_dma_fmt_name((rcfg >> 6) & 3),
-         (rcfg >> 8) & 0xF);
-  printf("        ResultBase: 0x%05x\n", rbase);
-}
-
 void print_pe_h14(const hwx_state_t *state) {
   // Check if any of the 5 PE registers was written (not just PEConfig).
   // e.g. neg only writes BiasScale (0x0904) without touching PEConfig (0x0900).
@@ -823,77 +789,6 @@ void print_pe_h14(const hwx_state_t *state) {
            (quant >> 0) & 0xFF, (quant >> 8) & 0xFF, (quant >> 16) & 0xFF);
 }
 
-void print_ne_h14(const hwx_state_t *state) {
-  printf("        --- Neural Engine (0x0D00) ---\n");
-  uint32_t kcfg  = state->values[H14_NE_START/4 + 0]; // 0x0D00 KernelCfg
-  uint32_t mcfg  = state->values[H14_NE_START/4 + 1]; // 0x0D04 MacCfg
-  uint32_t bias  = state->values[H14_NE_START/4 + 2]; // 0x0D08 NEBias
-  uint32_t ps    = state->values[H14_NE_START/4 + 3]; // 0x0D0C NEPostScale
-  uint32_t rmode = state->values[H14_NE_START/4 + 4]; // 0x0D10 RoundModeCfg
-
-  printf("        KernelCfg: Fmt=%s PalEn=%u SparseEn=%u Reuse=%u\n",
-         get_kernel_fmt_name((kcfg >> 0) & 3),
-         (kcfg >> 2) & 1, (kcfg >> 8) & 1, (kcfg >> 10) & 1);
-  printf("        MacCfg: OpMode=%s KMode=%u BiasEn=%u BinPoint=%u NLMode=%u\n",
-         get_ne_op_mode_name((mcfg >> 0) & 7),
-         (mcfg >> 3) & 1, (mcfg >> 4) & 1, (mcfg >> 8) & 0x3F, (mcfg >> 16) & 3);
-  if (state->valid[H14_NE_START/4 + 2])
-    printf("        NEBias: 0x%08x\n", bias);
-  if (state->valid[H14_NE_START/4 + 3])
-    printf("        NEPostScale: 0x%08x\n", ps);
-  if (state->valid[H14_NE_START/4 + 4])
-    printf("        RoundMode: Mode=%u IntBits=%u\n", (rmode >> 0) & 3, (rmode >> 4) & 0x1F);
-}
-
-void print_tiledmasrc_h14(const hwx_state_t *state) {
-  printf("        --- TileDMA Source (0x1100) ---\n");
-  // Src1
-  uint32_t s1cfg  = state->values[H14_TILEDMA_SRC_START/4 + 0];  // 0x1100
-  uint32_t s1base = state->values[H14_TILEDMA_SRC_START/4 + 4];  // 0x1110
-  uint32_t s1row  = state->values[H14_TILEDMA_SRC_START/4 + 5];  // 0x1114
-  uint32_t s1ch   = state->values[H14_TILEDMA_SRC_START/4 + 6];  // 0x1118
-  uint32_t s1fmt  = state->values[H14_TILEDMA_SRC_START/4 + 14]; // 0x1138
-  // Src2
-  uint32_t s2cfg  = state->values[H14_TILEDMA_SRC_START/4 + 1];  // 0x1104
-  uint32_t s2base = state->values[H14_TILEDMA_SRC_START/4 + 9];  // 0x1124
-  uint32_t s2row  = state->values[H14_TILEDMA_SRC_START/4 + 10]; // 0x1128
-  uint32_t s2fmt  = state->values[H14_TILEDMA_SRC_START/4 + 15]; // 0x113C
-
-  printf("        Src1: En=%u DataSetId=%u CacheHint=%u Base=0x%06x Row=0x%06x Ch=0x%06x\n",
-         (s1cfg >> 0) & 1, (s1cfg >> 8) & 0xFF, (s1cfg >> 4) & 0xF,
-         s1base >> 6, s1row >> 6, s1ch >> 6);
-  printf("        Src1Fmt: Mode=%u MemFmt=%u Intrlv=%u\n",
-         (s1fmt >> 0) & 3, (s1fmt >> 12) & 3, (s1fmt >> 24) & 0xF);
-  if (state->valid[H14_TILEDMA_SRC_START/4 + 1]) {
-    printf("        Src2: En=%u DataSetId=%u Base=0x%06x Row=0x%06x\n",
-           (s2cfg >> 0) & 1, (s2cfg >> 8) & 0xFF, s2base >> 6, s2row >> 6);
-    printf("        Src2Fmt: Mode=%u MemFmt=%u Intrlv=%u\n",
-           (s2fmt >> 0) & 3, (s2fmt >> 12) & 3, (s2fmt >> 24) & 0xF);
-  }
-}
-
-void print_tiledmadst_h14(const hwx_state_t *state) {
-  printf("        --- TileDMA Destination (0x1500) ---\n");
-  uint32_t cfg   = state->values[H14_TILEDMA_DST_START/4 + 0]; // 0x1500
-  uint32_t base  = state->values[H14_TILEDMA_DST_START/4 + 1]; // 0x1504
-  uint32_t row   = state->values[H14_TILEDMA_DST_START/4 + 2]; // 0x1508
-  uint32_t plane = state->values[H14_TILEDMA_DST_START/4 + 3]; // 0x150C
-  uint32_t depth = state->values[H14_TILEDMA_DST_START/4 + 4]; // 0x1510
-  uint32_t group = state->values[H14_TILEDMA_DST_START/4 + 5]; // 0x1514
-  uint32_t fmt   = state->values[H14_TILEDMA_DST_START/4 + 6]; // 0x1518
-  uint32_t pxoff = state->values[H14_TILEDMA_DST_START/4 + 7]; // 0x151C
-
-  printf("        DstCfg: En=%u DataSetId=%u CacheHint=%u\n",
-         (cfg >> 0) & 1, (cfg >> 8) & 0xFF, (cfg >> 4) & 0xF);
-  printf("        DstBase: 0x%06x RowStride=0x%06x PlaneStride=0x%06x\n",
-         base >> 6, row >> 6, plane >> 6);
-  if (depth || group)
-    printf("        DstDepthStride=0x%06x GroupStride=0x%06x\n", depth >> 6, group >> 6);
-  printf("        DstFmt: Mode=%u MemFmt=%u\n", (fmt >> 0) & 3, (fmt >> 12) & 3);
-  if (pxoff)
-    printf("        DstPixelOffset: 0x%04x\n", pxoff & 0xFFFF);
-}
-
 void print_kerneldmasrc_h14(const hwx_state_t *state) {
   printf("        --- KernelDMA Source (0x1900) ---\n");
   uint32_t master = state->values[H14_KERNELDMA_START/4 + 0]; // 0x1900
@@ -915,35 +810,6 @@ void print_kerneldmasrc_h14(const hwx_state_t *state) {
              i, (ccfg >> 8) & 0xFF, (ccfg >> 4) & 0xF, cbase >> 6, csz >> 6);
     }
   }
-}
-
-void print_l2_h15(const hwx_state_t *state) {
-  printf("        --- L2 Cache (0x4100) ---\n");
-  uint32_t ctrl  = state->values[H16_L2_START/4 + 0];  // Control
-  uint32_t scfg1 = state->values[H16_L2_START/4 + 1];  // Src1Cfg
-  uint32_t scfg2 = state->values[H16_L2_START/4 + 2];  // Src2Cfg
-  uint32_t sbase = state->values[H16_L2_START/4 + 3];  // Src1Base
-  uint32_t rcfg  = state->values[H16_L2_START/4 + 13]; // ResultCfg
-  uint32_t rbase = state->values[H16_L2_START/4 + 14]; // ResultBase
-
-  if (!state->valid[H16_L2_START/4] && !state->valid[H16_L2_START/4 + 1])
-    return;
-
-  printf("        L2Ctrl: Src1ReLU=%u PaddingMode=%u Src2ReLU=%u\n",
-         (ctrl >> 0) & 1, (ctrl >> 2) & 3, (ctrl >> 4) & 1);
-  printf("        Src1Cfg: Type=%u DMAFmt=%s Intrlv=%u AliasConvSrc=%u\n",
-         (scfg1 >> 0) & 3, get_l2_dma_fmt_name((scfg1 >> 6) & 3),
-         (scfg1 >> 8) & 0xF, (scfg1 >> 4) & 1);
-  printf("        Src2Cfg: Type=%u DMAFmt=%s Intrlv=%u\n",
-         (scfg2 >> 0) & 3, get_l2_dma_fmt_name((scfg2 >> 6) & 3),
-         (scfg2 >> 8) & 0xF);
-  printf("        Src1Base: 0x%05x\n", sbase);
-  if (state->valid[H16_L2_START/4 + 8])
-    printf("        Src2Base: 0x%05x\n", state->values[H16_L2_START/4 + 8]);
-  printf("        ResultCfg: Type=%u DMAFmt=%s Intrlv=%u\n",
-         (rcfg >> 0) & 3, get_l2_dma_fmt_name((rcfg >> 6) & 3),
-         (rcfg >> 8) & 0xF);
-  printf("        ResultBase: 0x%05x\n", rbase);
 }
 
 void print_pe_h15(const hwx_state_t *state) {
@@ -976,55 +842,6 @@ void print_pe_h15(const hwx_state_t *state) {
     printf("        Quant: Src1ZP=%u Src2ZP=%u OutZP=%u\n",
            (quant >> 0) & 0xFF, (quant >> 8) & 0xFF, (quant >> 16) & 0xFF);
   }
-}
-
-void print_tiledmasrc_h15(const hwx_state_t *state) {
-  printf("        --- TileDMA Source (0x4D00) ---\n");
-  // Src1
-  uint32_t s1cfg  = state->values[H16_TILEDMA_SRC_START/4 + 0];  
-  uint32_t s1base = state->values[H16_TILEDMA_SRC_START/4 + 4];  
-  uint32_t s1row  = state->values[H16_TILEDMA_SRC_START/4 + 5];  
-  uint32_t s1ch   = state->values[H16_TILEDMA_SRC_START/4 + 6];  
-  uint32_t s1fmt  = state->values[H16_TILEDMA_SRC_START/4 + 14]; 
-  // Src2
-  uint32_t s2cfg  = state->values[H16_TILEDMA_SRC_START/4 + 1];  
-  uint32_t s2base = state->values[H16_TILEDMA_SRC_START/4 + 9];  
-  uint32_t s2row  = state->values[H16_TILEDMA_SRC_START/4 + 10]; 
-  uint32_t s2fmt  = state->values[H16_TILEDMA_SRC_START/4 + 15]; 
-
-  printf("        Src1: En=%u DataSetId=%u CacheHint=%u Base=0x%06x Row=0x%06x Ch=0x%06x\n",
-         (s1cfg >> 0) & 1, (s1cfg >> 8) & 0xFF, (s1cfg >> 4) & 0xF,
-         s1base >> 6, s1row >> 6, s1ch >> 6);
-  printf("        Src1Fmt: Mode=%u MemFmt=%u Intrlv=%u\n",
-         (s1fmt >> 0) & 3, (s1fmt >> 12) & 3, (s1fmt >> 24) & 0xF);
-  if (state->valid[H16_TILEDMA_SRC_START/4 + 1]) {
-    printf("        Src2: En=%u DataSetId=%u Base=0x%06x Row=0x%06x\n",
-           (s2cfg >> 0) & 1, (s2cfg >> 8) & 0xFF, s2base >> 6, s2row >> 6);
-    printf("        Src2Fmt: Mode=%u MemFmt=%u Intrlv=%u\n",
-           (s2fmt >> 0) & 3, (s2fmt >> 12) & 3, (s2fmt >> 24) & 0xF);
-  }
-}
-
-void print_tiledmadst_h15(const hwx_state_t *state) {
-  printf("        --- TileDMA Destination (0x5100) ---\n");
-  uint32_t cfg   = state->values[H16_TILEDMA_DST_START/4 + 0]; 
-  uint32_t base  = state->values[H16_TILEDMA_DST_START/4 + 1]; 
-  uint32_t row   = state->values[H16_TILEDMA_DST_START/4 + 2]; 
-  uint32_t plane = state->values[H16_TILEDMA_DST_START/4 + 3]; 
-  uint32_t depth = state->values[H16_TILEDMA_DST_START/4 + 4]; 
-  uint32_t group = state->values[H16_TILEDMA_DST_START/4 + 5]; 
-  uint32_t fmt   = state->values[H16_TILEDMA_DST_START/4 + 6]; 
-  uint32_t pxoff = state->values[H16_TILEDMA_DST_START/4 + 7]; 
-
-  printf("        DstCfg: En=%u DataSetId=%u CacheHint=%u\n",
-         (cfg >> 0) & 1, (cfg >> 8) & 0xFF, (cfg >> 4) & 0xF);
-  printf("        DstBase: 0x%06x RowStride=0x%06x PlaneStride=0x%06x\n",
-         base >> 6, row >> 6, plane >> 6);
-  if (depth || group)
-    printf("        DstDepthStride=0x%06x GroupStride=0x%06x\n", depth >> 6, group >> 6);
-  printf("        DstFmt: Mode=%u MemFmt=%u\n", (fmt >> 0) & 3, (fmt >> 12) & 3);
-  if (pxoff)
-    printf("        DstPixelOffset: 0x%04x\n", pxoff & 0xFFFF);
 }
 
 void print_kerneldmasrc_h15(const hwx_state_t *state) {
@@ -2488,6 +2305,92 @@ static const arch_printers_t h13_printers = {
   .print_cachedma = NULL,
 };
 
+// H14 and H15 order most registers like H16, at other word positions. Print them
+// with the H16 printer from a copy of the state rearranged into the H16 layout.
+typedef struct {
+  uint32_t from, to, count;
+} word_range_t;
+
+static void print_remapped(const hwx_state_t *state, uint32_t from_base,
+                           uint32_t to_base, uint32_t len,
+                           const word_range_t *ranges, size_t nranges,
+                           void (*print)(const hwx_state_t *)) {
+  hwx_state_t *view = malloc(sizeof(*view));
+  if (!view)
+    return;
+  memcpy(view, state, sizeof(*view));
+  memset(&view->values[to_base], 0, len * sizeof(view->values[0]));
+  memset(&view->valid[to_base], 0, len * sizeof(view->valid[0]));
+  for (size_t r = 0; r < nranges; r++) {
+    for (uint32_t i = 0; i < ranges[r].count; i++) {
+      uint32_t from = from_base + ranges[r].from + i;
+      uint32_t to = to_base + ranges[r].to + i;
+      view->values[to] = state->values[from];
+      view->valid[to] = state->valid[from];
+    }
+  }
+  print(view);
+  free(view);
+}
+
+#define REMAP(from, to, len, print, ...)                                       \
+  do {                                                                         \
+    const word_range_t ranges[] = {__VA_ARGS__};                               \
+    print_remapped(state, (from) / 4, (to) / 4, len, ranges,                   \
+                   sizeof(ranges) / sizeof(ranges[0]), print);                 \
+  } while (0)
+
+// The H16 DMAConfig lines do not show the H14/H15 data set IDs.
+static void print_data_set_ids(const hwx_state_t *state, uint32_t base,
+                               const char *name, uint32_t count) {
+  for (uint32_t i = 0; i < count; i++) {
+    if (state->valid[base / 4 + i])
+      printf("        %s%u DataSetId=%u\n", name, i + 1,
+             (state->values[base / 4 + i] >> 8) & 0xFF);
+  }
+}
+
+static void print_l2_h14(const hwx_state_t *state) {
+  // H14 has one config word for both sources.
+  uint32_t cfg = H14_L2_START / 4 + 1;
+  printf("        (H14: block at 0x0500, shown in the H16 layout)\n");
+  REMAP(H14_L2_START, H16_L2_START, 64, print_l2_h16, {0, 0, 2}, {2, 4, 10},
+        {12, 18, 6});
+  if (state->valid[cfg])
+    printf("        Src2Type=%u (from the Src1Cfg word on H14)\n",
+           (state->values[cfg] >> 23) & 3);
+}
+
+static void print_l2_h15(const hwx_state_t *state) {
+  REMAP(H16_L2_START, H16_L2_START, 64, print_l2_h16, {0, 0, 3}, {3, 4, 10},
+        {13, 18, 6});
+}
+
+static void print_ne_h14(const hwx_state_t *state) {
+  printf("        (H14: block at 0x0D00, shown in the H16 layout)\n");
+  REMAP(H14_NE_START, H16_NE_START, 64, print_ne_h16, {0, 0, 12});
+}
+
+static void print_tiledmasrc_h14(const hwx_state_t *state) {
+  printf("        (H14: block at 0x1100, shown in the H16 layout)\n");
+  // Metadata and compression words are not mapped.
+  REMAP(H14_TILEDMA_SRC_START, H16_TILEDMA_SRC_START, 128, print_tiledmasrc_h16,
+        {0, 0, 14}, {20, 26, 2});
+  print_data_set_ids(state, H14_TILEDMA_SRC_START, "Src", 2);
+  printf("        H14 has one source enable bit, shown in Src1DMAConfig\n");
+}
+
+static void print_tiledmadst_h14(const hwx_state_t *state) {
+  printf("        (H14: block at 0x1500, shown in the H16 layout)\n");
+  REMAP(H14_TILEDMA_DST_START, H16_TILEDMA_DST_START, 64, print_tiledmadst_h16,
+        {0, 0, 8}, {8, 14, 1});
+}
+
+static void print_tiledmasrc_h15(const hwx_state_t *state) {
+  print_tiledmasrc_h16(state);
+  print_data_set_ids(state, H16_TILEDMA_SRC_START, "Src", 2);
+}
+
 static const arch_printers_t h14_printers = {
   .print_common = print_common_h14,
   .print_l2 = print_l2_h14,
@@ -2507,7 +2410,7 @@ static const arch_printers_t h15_printers = {
   .print_pe = print_pe_h15,
   .print_ne = print_ne_h16, // same register layout as H16
   .print_tiledmasrc = print_tiledmasrc_h15,
-  .print_tiledmadst = print_tiledmadst_h15,
+  .print_tiledmadst = print_tiledmadst_h16,
   .print_kerneldmasrc = print_kerneldmasrc_h15,
   .print_cachedma = print_cachedma_h16,
 };

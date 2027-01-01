@@ -594,9 +594,11 @@ function parseStateRegisters(state, cpusubtype) {
   } else {
     // H15 already uses the H16 register window (with its own L2 offsets).
     const l2Base = cpusubtype === 6 ? 0x1040 : 0x0140;
-    l2.Src1Base = state.values[l2Base + 3];
-    l2.Src2Base = state.values[l2Base + 8];
-    l2.ResBase = state.values[l2Base + 14];
+    // H14 has one source config word, so its bases come one word earlier.
+    const early = cpusubtype === 5 ? 1 : 0;
+    l2.Src1Base = state.values[l2Base + 3 - early];
+    l2.Src2Base = state.values[l2Base + 8 - early];
+    l2.ResBase = state.values[l2Base + 14 - early];
   }
 
   // 3b. Common.MacCfg (word offset 15 on H16+, word offset 14 on H14/H15).
@@ -726,7 +728,7 @@ function parseStateRegisters(state, cpusubtype) {
   const ne_maccfg = state.values[neBase + (cpusubtype === 11 ? 2 : 1)];
 
   let kfmt = 0, pen = 0, pbits = 0, sen = 0, reuse = 0, sbs = 0, asym = 0, detectZeros = 0;
-  if (cpusubtype >= 6) {
+  if (cpusubtype >= 5) {
     kfmt = kernel_cfg & 3;
     pen = (kernel_cfg >> 2) & 1;
     pbits = (kernel_cfg >> 4) & 0xF;
@@ -764,7 +766,7 @@ function parseStateRegisters(state, cpusubtype) {
   // KMode bit).
   let opMode = 0, km = 0, biasEn = 0, passEn = 0, mvBiasEn = 0, binPoint = 0;
   let postEn = 0, nlMode = 0, maxPoolEn = 0, argSel = 0, doubleInt8 = 0;
-  if (cpusubtype >= 6) {
+  if (cpusubtype >= 5) {
     opMode = ne_maccfg & 7;
     km = (ne_maccfg >> 3) & 1;
     biasEn = (ne_maccfg >> 4) & 1;
@@ -803,8 +805,8 @@ function parseStateRegisters(state, cpusubtype) {
   ne.smallSrc = smallSrc;
   ne.opMode = neOpNames[opMode] || `Unknown(${opMode})`;
   ne.biasEn = biasEn ? "YES" : "NO";
-  ne.activation = cpusubtype >= 6 ? nlMode : (neNlNames[nlMode] || `Unknown(${nlMode})`);
-  if (cpusubtype >= 6) {
+  ne.activation = cpusubtype >= 5 ? nlMode : (neNlNames[nlMode] || `Unknown(${nlMode})`);
+  if (cpusubtype >= 5) {
     ne.kernelMode = km ? "Unity" : "Kernel";
     ne.passEn = passEn ? "YES" : "NO";
     ne.mvBiasEn = mvBiasEn ? "YES" : "NO";
@@ -835,8 +837,10 @@ function parseStateRegisters(state, cpusubtype) {
   let tileDma = {};
   const tdmaSrcBase = (cpusubtype >= 6) ? 0x1340 : 0x0440;
   const tdmaDstBase = (cpusubtype >= 6) ? 0x1440 : 0x0540;
-  tileDma.SrcBase = state.values[tdmaSrcBase + 3];
-  tileDma.DstBase = state.values[tdmaDstBase + 3];
+  // Base address, low word. H18/H19 insert two registers before it.
+  const shift = cpusubtype >= 10 ? 2 : 0;
+  tileDma.SrcBase = state.values[tdmaSrcBase + 4 + shift];
+  tileDma.DstBase = state.values[tdmaDstBase + 2 + shift];
 
   return {
     inputDim: { W: win, H: hin, C: cin, D: din },

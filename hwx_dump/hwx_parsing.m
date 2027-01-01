@@ -459,7 +459,7 @@ const char *get_pe_condition_name_v17(uint32_t cond) {
 
 // LIT:BEGIN(get_pe_nl_mode_name_v17)
 const char *get_pe_nl_mode_name_v17(uint32_t mode) {
-  static const char *labels[] = {"None", "ReLU", "Clamp", "Abs"};
+  static const char *labels[] = {"None", "Inv", "Rsqrt", "Sqrt"};
   return (mode < 4) ? labels[mode] : "Unknown";
 }
 // LIT:END(get_pe_nl_mode_name_v17)
@@ -639,9 +639,10 @@ void print_pe_h13(const hwx_state_t *state) {
   if (state->valid[H13_PE_START / 4]) {
     printf("        --- Planar Engine (0x8800) ---\n");
     printf("        PECfg: En=%d OpMode=%u ReluEn=%d Cond=%u FirstSrc=%u "
-           "SecondSrc=%u\n",
+           "SecondSrc=%u NLMode=%u\n",
            pe->cfg.enable, pe->cfg.op_mode, pe->cfg.relu_en, pe->cfg.cond,
-           pe->cfg.first_source, pe->cfg.second_source);
+           pe->cfg.first_source, pe->cfg.second_source,
+           (state->values[H13_PE_START / 4] >> 12) & 3);
     if (state->valid[H13_PE_START / 4 + 1])
       printf("        PEBiasScale: Bias=0x%04x Scale=0x%04x\n",
              pe->bias_scale.bias, pe->bias_scale.scale);

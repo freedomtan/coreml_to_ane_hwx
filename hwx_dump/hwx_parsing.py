@@ -637,7 +637,7 @@ def get_pe_condition_name_v17(cond):
 
 # LIT:BEGIN(get_pe_nl_mode_name_v17)
 def get_pe_nl_mode_name_v17(mode):
-    labels = ["None", "ReLU", "Clamp", "Abs"]
+    labels = ["None", "Inv", "Rsqrt", "Sqrt"]
     return labels[mode] if mode < len(labels) else "Unknown"
 # LIT:END(get_pe_nl_mode_name_v17)
 
@@ -864,12 +864,12 @@ def print_pe_h13(state):
     if state.valid[base]:
         print("        --- Planar Engine (0x8800) ---")
         c = state.values[base]
-        print(f"        PECfg: En={(c>>1)&1} OpMode={(c>>2)&7} ReluEn={(c>>5)&1} Cond={(c>>6)&1} FirstSrc={(c>>16)&1} SecondSrc={(c>>18)&3}")
+        print(f"        PECfg: En={(c>>1)&1} OpMode={(c>>2)&7} ReluEn={(c>>5)&1} Cond={(c>>6)&1} FirstSrc={(c>>16)&1} SecondSrc={(c>>18)&3} NLMode={(c>>12)&3}")
         if state.valid[base + 1]:
             bs = state.values[base + 1]
             print(f"        PEBiasScale: Bias=0x{bs&0xffff:04x} Scale=0x{(bs>>16)&0xffff:04x}")
         if state.valid[base + 2]:
-            print(f"        PEPreScale: 0x{state.values[base+2]&0xffff:04x} PEFinalScale: 0x{state.values[base+3]:08x}")
+            print(f"        PEPreScale: 0x{state.values[base+2]>>16:04x} PEFinalScale: 0x{state.values[base+3]:08x}")
 
 def print_tiledmasrc_h13(state):
     print("        --- TileDMASrc (0x13800) ---")

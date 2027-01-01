@@ -1827,8 +1827,8 @@ typedef struct {
   } bias_scale;  // 0x8804 (offset 0x230 in tex)
 
   struct {
+    uint16_t epsilon;  // FP16, used with the rsqrt/inv post-process
     uint16_t pre_scale;
-    uint16_t pad0;
   } pre_scale;  // 0x8808 (offset 0x234 in tex)
 
   struct {

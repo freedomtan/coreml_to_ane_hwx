@@ -528,7 +528,7 @@ Determines what mathematical operation the core execution units perform.
 * **arg_sel** (`bits [23:20]`): Argument/operand selector (exact semantics per-op; not independently decoded beyond the raw value in `hwx_parsing.py`).
 * **double_int8_en** (`bit [26]`, `DblInt8` in `hwx_parsing.py`'s output): Double-Int8 mode enable — packs two INT8 MACs per cycle. Required whenever `kfmt` is `UINT8` (see [GUIDE_ANE_WINOGRAD.md](GUIDE_ANE_WINOGRAD.md) for the full DoubleInt8/DoubleMacMode format-eligibility contract).
 
-**Note**: For H16+, this NE MacCfg activation field (at byte address `0x4904`) is the primary location for activation functions in convolution operations. Although `PE_Config` (at `0x4500`) defines an `nl` field (`[13:12]` on H16, `[14:12]` on H17–H19), it has never been observed non-zero in practice; fused element-wise+ReLU uses `Common.MacCfg.task_type` instead (see §6.2).
+**Note**: For H16+, this NE MacCfg activation field (at byte address `0x4904`) is the primary location for activation functions in convolution operations. Although `PE_Config` (at `0x4500`) defines an `nl` field (`[13:12]` on H16, `[14:12]` on H17–H19), that field is a reduction post-process (`inv`, `rsqrt`, `sqrt`), not an activation; fused element-wise+ReLU uses `Common.MacCfg.task_type` instead (see §6.2).
 
 #### C. Common.MacCfg Register (Common Block, word offset 15 / byte `0x3C` on H16+)
 A **separate register from the NE.MacCfg above** despite the shared name — this one lives in the Common block (task-level control), not the NE block (math-unit control). Controls task classification and the two convolution fast-path modes:
@@ -615,30 +615,29 @@ The bit-field breakdown below describes **H16 (`ane_pe_h16_t`) only**. **H17–H
   * `5`: LessEqual
   * `6`: GreaterEqual
   * `7`: Abs
-* **nl** (`bits [13:12]`): Non-Linear Activation
+* **nl** (`bits [13:12]`): Post-process applied to a reduction result.
+  It is not an activation function.
   * `0`: None
-  * `1`: ReLU
-  * `2`: Clamp
-  * `3`: Abs
+  * `1`: Reciprocal (`inv`): `inverse`
+  * `2`: Reciprocal square root (`rsqrt`): `instance_norm`, `layer_norm`,
+    `rsqrt` of a mean of squares
+  * `3`: Square root: `reduce_l2_norm` (inferred from what the op computes)
 
-  (A ReLU or ReLU6 fused after an elementwise add compiles to `lut_en` with `nl = 0`. No `ZinAneTd` method for H16–H18 writes these bits.)
+  `CodegenReductionPostProcess<N>` writes values `0`-`2` on every ISA;
+  no writer for `3` was found. The values were seen in compiled files on
+  `h14` to `h19`. Convolution activations are carried by the NE block's
+  `nl_mode_ne` (§6.1, byte `0x4904`), and fused elementwise+ReLU by
+  `Common.MacCfg`'s `task_type` (§6.1.C). A ReLU or ReLU6 fused after an
+  elementwise add compiles to `lut_en` with `nl = 0`.
 
-  **Unlike `cond`, this field has never been observed non-zero** —
-  not in any single-op test model, any hand-built conv+activation
-  fusion test, nor in a real production ResNet50 (both FP16 and
-  INT8-quantized full-model `.hwx` compiles checked into this repo).
-  Standard ReLU/Clamp fusion for convolutions is carried instead by
-  the **NE block's own, separate** `nl_mode_ne` field (§6.1 above,
-  byte `0x4904`) — e.g. 69 of 123 conv tasks in the FP16 ResNet50 have
-  `nl_mode_ne=1` while every one of their PE Config `nl` fields reads
-  `0`. Fused elementwise+ReLU (e.g. residual-add-then-ReLU) is carried
-  by `Common.MacCfg`'s `task_type` instead (`EW w/ Reduction w/ ReLU`,
-  etc. — §6.1.C above), not by this PE `nl` field either. The labels
-  above are the disassembly-derived guess, applied in the parsers'
-  dead `get_pe_nl_mode_name_v17` function (never called from the
-  actual `PE Config` print statements, unlike `cond`'s now-wired-up
-  `get_pe_condition_name_v17`) — left unconfirmed and unwired pending
-  a real example that exercises it.
+  The epsilon of `inv` and `rsqrt` is stored next to it: on H15/H16/H18/H19
+  as a float32 in `PE_FinalScaleEpsilon` (PE word 3), on H13/H14 as FP16
+  in the low half of PE word 2 (`0x00a8` is `1e-5`). On H13/H14,
+  `PreScale` is the FP16 value in the **high** half of that word.
+
+  H14's `SetPEOutputReLU` sets `lut_en` and, for activation type 7, writes
+  two FP16 parameters into PE word 4, which the H14 parsers label `Quant`;
+  no compiled file here writes that word.
 * **src1** (`bit [16]`): First input source selector (`0` = Primary, `1` = Texture cache; bit 17 is padding in `ane_pe_h16_t`).
 * **src2** (`bits [19:18]`): Second input source selector (`0` = Primary, `1` = Texture, `2` = L2 source, `3` = Register).
 
@@ -648,7 +647,7 @@ The bit-field breakdown below describes **H16 (`ane_pe_h16_t`) only**. **H17–H
 * **lut_en** (`bit [5]`): Lookup Table path enable.
 * **cond** (`bits [8:6]`): Conditional Logic Mask (`get_pe_condition_name_v17`).
 * **red_idx** (`bits [10:9]`), **red_keep** (`bit [11]`): Reduction index / keep flags.
-* **nl_mode** (`bits [14:12]`): Non-linear activation (widened to 3 bits on H17–H19).
+* **nl_mode** (`bits [14:12]`): Reduction post-process, as `nl` above (widened to 3 bits on H17–H19).
 * **c_to_w** (`bit [15]`): Channel-to-width flag.
 * **src1_idx** (`bits [19:16]`), **src2_idx** (`bits [23:20]`): Input source index selectors.
 * **max_idx** (`bits [31:24]`): Maximum index bound.

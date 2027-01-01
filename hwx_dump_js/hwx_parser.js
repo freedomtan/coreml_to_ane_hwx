@@ -641,7 +641,7 @@ function parseStateRegisters(state, cpusubtype) {
     const condNames = ["None", "Less", "Greater", "NotEqual", "Equal", "LessEqual", "GreaterEqual", "Abs"];
     // LIT:END(get_pe_condition_name_v17)
     // LIT:BEGIN(get_pe_nl_mode_name_v17)
-    const nlNames = ["None", "ReLU", "Clamp", "Abs"];
+    const nlNames = ["None", "Inv", "Rsqrt", "Sqrt"];
     // LIT:END(get_pe_nl_mode_name_v17)
 
     // Matches hwx_parsing.py/.m's pool_str/op_str gating: the raw Pool/Op

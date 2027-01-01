@@ -386,12 +386,20 @@ The ChannelCfg register encodes data types using 2-bit fields on H14-H17, wideni
   * `0x5` (5): E2M1 - newest known future ISA version only
 <!-- LIT:END(ch_fmt_doc_table) -->
 
-**Important Behavior When `ChannelCfg` Is Omitted**: `ChannelCfg` is frequently absent from a task's instruction stream when it does not change from the previous task. On hardware, the register simply retains its carried value (or `0` if never written). The reference parsers (`hwx_parsing.m`/`.py`) do **not** apply a per-generation fallback: because they start each task from a zeroed register file, an unwritten `ChannelCfg` reads as raw `0` and is printed as `uint8` using the same table on every generation. The raw H14/H15 encoding table above remains unverified.
+**Important Behavior When `ChannelCfg` Is Omitted**: `ChannelCfg` is frequently absent from a task's instruction stream when it does not change from the previous task. On hardware, the register retains its carried value (or `0` if never written). Because the reference parsers (`hwx_parsing.m`/`.py`) start each task from a zeroed register file, their fallback differs by generation:
+
+* **H14/H15 (`print_common_h14`)**: reads an unwritten `ChannelCfg` word as raw `0` and prints `uint8` (the raw H14/H15 mapping table above remains unverified).
+* **H16+ (`print_common_h16`)**: when `Common` word 0 is unwritten (`!state->valid[0]`), both parsers explicitly substitute `2` (`float16`) for `infmt`, `src2infmt`, and `outfmt`.
 
 ```c
-// Reference-parser behavior (per-task zeroed state, no per-gen fallback):
-uint32_t infmt  = chcfg & 0x3;          // 0 if unwritten -> uint8
-uint32_t outfmt = (chcfg >> 4) & 0x3;   // 0 if unwritten -> uint8
+// Reference-parser behavior (per-task zeroed state):
+if (arch >= H16 && !chcfg_valid) {
+    infmt = src2infmt = outfmt = 2;  // FLOAT16
+} else {
+    infmt     = chcfg & 0x3;         // 0 if unwritten on H14/H15 -> prints uint8
+    src2infmt = (chcfg >> 2) & 0x3;  // H16+ only
+    outfmt    = (chcfg >> 4) & 0x3;
+}
 ```
 
 #### Convolution Configuration (ConvCfg Register)
@@ -408,8 +416,8 @@ The ConvCfg register contains convolution kernel parameters:
 * `bits [16:15]`: Stride Y (0-3)
 * `bits [21:17]`: Padding X (0-31)
 * `bits [26:22]`: Padding Y (0-31)
-* `bits [29:28]`: Output Stride/Offset X (`ox`, H16: `Ox-1`)
-* `bits [31:30]`: Output Stride/Offset Y (`oy`, H16: `Oy-1`)
+* `bits [29:28]`: Output Stride/Offset X (`ox`, 0-3)
+* `bits [31:30]`: Output Stride/Offset Y (`oy`, 0-3)
 
 **Parser Implementation**:
 ```c

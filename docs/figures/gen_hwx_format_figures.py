@@ -529,8 +529,8 @@ def gen_instruction_stream():
     ax.text(12.60, 1.20,
             "Empty register file per task.\n"
             "Shows only what Task k itself writes.\n"
-            "Unwritten ChannelCfg reads as 0\n"
-            "(ref prints uint8; H14/H15 unverified)",
+            "Unwritten ChannelCfg:\n"
+            "H14/15: 0 (unverified) · H16+: FP16",
             ha="center", va="center", fontsize=6.9, color=BLACK, linespacing=1.36)
 
     arrow(ax, 10.39, 2.50, 10.69, 2.78, color=AMBER, lw=1.4)
@@ -739,9 +739,9 @@ def gen_h16_control_registers():
         ORANGE_TEXT,
         [
             {"hi": 31, "lo": 30, "label": "oy", "fc": PURPLE_LIGHT, "ec": PURPLE, "fs": 6.4,
-             "pos": "below", "tier": 0, "x_shift": -0.08, "ha": "right", "sub": "(Oy-1)"},
+             "pos": "below", "tier": 0, "x_shift": -0.08, "ha": "right", "sub": "(0–3)"},
             {"hi": 29, "lo": 28, "label": "ox", "fc": PURPLE_LIGHT, "ec": PURPLE, "fs": 6.4,
-             "pos": "below", "tier": 0, "x_shift": 0.08, "ha": "left", "sub": "(Ox-1)"},
+             "pos": "below", "tier": 0, "x_shift": 0.08, "ha": "left", "sub": "(0–3)"},
             {"hi": 26, "lo": 22, "label": "PadY", "sub": "0–31", "fc": AMBER_LIGHT, "ec": AMBER, "fs": 7.1},
             {"hi": 21, "lo": 17, "label": "PadX", "sub": "0–31", "fc": AMBER_LIGHT, "ec": AMBER, "fs": 7.1},
             {"hi": 16, "lo": 15, "label": "StrY", "fc": TEAL_LIGHT, "ec": TEAL, "fs": 6.4,

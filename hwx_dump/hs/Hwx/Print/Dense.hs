@@ -29,7 +29,7 @@ module Hwx.Print.Dense
 
 import Data.Bits (shiftR, (.&.))
 import Data.Int (Int32)
-import Data.Maybe (catMaybes, isJust)
+import Data.Maybe (catMaybes, isJust, isNothing, listToMaybe, mapMaybe)
 import Data.Word (Word32)
 import Hwx.Arch
 import Hwx.Forms (TaskClass (..), taskClass)
@@ -98,6 +98,72 @@ h18Plus a = archIsa a >= 20
 
 -- Common ----------------------------------------------------------------------
 
+-- | Port of @recover_dimensions_from_l2_cache@ from @hwx_parsing.m@.
+recoverDimensionsFromL2Cache :: RegFile -> (Word32, Word32, Word32)
+recoverDimensionsFromL2Cache rf = (wFinal, hFinal, cFinal)
+  where
+    regTileDmaSrc1RowStride = 0x1340 + 6 -- 0x4D00/4 + 6
+    regTileDmaSrc1PlaneStride = 0x1340 + 7
+    regTileDmaSrc1Fmt = 0x1340 + 26
+    regL2PackedChannels1 = 0x1044
+    regL2PoolStride = 0x1045
+    regL2OpDiscriminator = 0x1046
+    regL2CacheStride = 0x1047
+    regL2PackedChannels2 = 0x1053
+    regTdmaDstChannels = 0x1442
+
+    -- Step 1: TileDMA Src1 strides
+    (w1, h1) = case (regAt regTileDmaSrc1RowStride rf, regAt regTileDmaSrc1Fmt rf) of
+      (Just rowStride, Just fmt)
+        | rowStride > 0 ->
+            let memFmt = (fmt `shiftR` 12) .&. 3
+                bpp = if memFmt == 3 then 4 else if memFmt == 2 then 2 else 1
+                w = rowStride `div` bpp
+            in if w >= 7 && w <= 4096
+                 then
+                   let h = case regAt regTileDmaSrc1PlaneStride rf of
+                         Just ps | ps > 0 -> ps `div` rowStride
+                         _ -> 0
+                   in (w, h)
+                 else (0, 0)
+      _ -> (0, 0)
+
+    -- Step 2: Pooling stride
+    usePoolStride = case regAt regL2OpDiscriminator rf of
+      Just opDisc -> (opDisc .&. 0xF0) == 0x10
+      Nothing -> isJust (regAt regL2PoolStride rf) && isNothing (regAt regL2CacheStride rf)
+
+    (w2, h2)
+      | usePoolStride, Just smallStride <- regAt regL2PoolStride rf =
+          let cand = smallStride `div` 4
+          in if cand >= 7 && cand <= 224 then (cand, cand) else (w1, h1)
+      | otherwise = (w1, h1)
+
+    -- Step 3: L2 Cache stride (only when w2 == 0)
+    (wFinal, hFinal)
+      | w2 == 0, Just stride <- regAt regL2CacheStride rf =
+          let exact =
+                [ (cdim, cdim)
+                | (cdim, fac) <- [(224, 16), (112, 32), (56, 64), (28, 128), (14, 256), (7, 512)]
+                , stride `mod` fac == 0 && stride `div` fac == cdim
+                ]
+              fallback =
+                [ (cand, cand)
+                | fac <- [4, 8, 16, 32, 64, 128]
+                , let cand = stride `div` fac
+                , cand >= 7 && cand <= 224
+                ]
+          in maybe (w2, h2) id (listToMaybe (exact ++ fallback))
+      | otherwise = (w2, h2)
+
+    -- Step 4: Packed channels
+    candChan addr = case regAt addr rf of
+      Just packed ->
+        let c = (packed `shiftR` 16) .&. 0xFFFF
+        in if c > 0 && c < 512 then Just c else Nothing
+      Nothing -> Nothing
+    cFinal = maybe 0 id (listToMaybe (mapMaybe candChan [regL2PackedChannels2, regL2PackedChannels1, regTdmaDstChannels]))
+
 printCommonH16 :: Arch -> RegFile -> Lines
 printCommonH16 a rf =
   ln "--- Common (0x0000) ---"
@@ -114,11 +180,12 @@ printCommonH16 a rf =
             <> sl 16 15 v <> " P(left/top)=" <> sl 21 17 v <> "x" <> sl 26 22 v
             <> " O=" <> sl 29 28 v <> "x" <> sl 31 30 v
       , row 11 $ \v ->
-          "ConvCfg3D : " <> hex8 v <> " (Kd=" <> sl 4 0 v <> " Sz=" <> sz3d v <> " Pz=" <> pz3d v
+          "ConvCfg3D : " <> hex8 (regOr 11 rf) <> " (Kd=" <> sl 4 0 v <> " Sz=" <> sz3d v <> " Pz=" <> pz3d v
             <> " Oz=" <> oz3d v <> ")"
       , row 12 $ \v -> "Unicast   : Cin=" <> sl 31 16 v <> " En=" <> sl 14 14 v
-      , row 13 $ \v ->
-          "TileOvlp  : Ovlp=" <> sl 20 16 v <> " Pad(T/B)=" <> sl 25 21 v <> "x" <> sl 30 26 v
+      , guardL (isJust (regAt 13 rf)) . ln $
+          let v = w 14
+          in "TileOvlp  : Ovlp=" <> sl 20 16 v <> " Pad(T/B)=" <> sl 25 21 v <> "x" <> sl 30 26 v
       , row 15 macLine
       , row 16 $ \v ->
           if h18Plus a
@@ -131,15 +198,28 @@ printCommonH16 a rf =
       ]
   where
     guardL c l = if c then Just l else Nothing
+    (l2Inw, l2Inh, l2Inc) = recoverDimensionsFromL2Cache rf
+    offset
+      | l2Inw > 0 && l2Inh > 0 =
+          maybe 0 id . listToMaybe $
+            [ i
+            | i <- [0 .. 4]
+            , (regOr (i + 1) rf .&. 0x1FFFF) == l2Inw
+            , (regOr (i + 2) rf .&. 0x1FFFF) == l2Inh
+            ]
+      | otherwise = 0
     row i f = case regAt i rf of
-      Just v -> Just (ln (f v))
+      Just _ -> Just (ln (f (w i)))
       Nothing -> Nothing
-    w = (`regOr` rf)
+    w i = regOr (offset + i) rf
     -- H16 keeps dimensions in 17-bit fields; H17+ use the full word.
     dim v = if h17Plus a then v else v .&. 0x1FFFF
-    inw = dim (w 1)
-    inh = dim (w 2)
-    inc = dim (w 3)
+    inw0 = dim (w 1)
+    inh0 = dim (w 2)
+    inc0 = dim (w 3)
+    (inw, inh, inc)
+      | inw0 == 0 && l2Inw > 0 = (l2Inw, l2Inh, l2Inc)
+      | otherwise = (inw0, inh0, inc0)
     ind = dim (w 4)
     outw = dim (w 5)
     outh = dim (w 6)
@@ -149,15 +229,25 @@ printCommonH16 a rf =
     outDimShown = any (isJust . (`regAt` rf)) [5 .. 8]
     (infmt, src2fmt, outfmt) = case regAt 0 rf of
       Nothing -> (2, 2, 2)
-      Just c
-        | h18Plus a -> (f 2 0 c, f 5 3 c, f 8 6 c)
-        | otherwise -> (f 1 0 c, f 3 2 c, f 5 4 c)
+      Just _
+        | h18Plus a -> (f 2 0 (w 0), f 5 3 (w 0), f 8 6 (w 0))
+        | otherwise -> (f 1 0 (w 0), f 3 2 (w 0), f 5 4 (w 0))
     f hi lo = fromIntegral . field hi lo :: Word32 -> Int
     sz3d v = if h17Plus a then sl 7 6 v else sl 7 5 v
     pz3d v = if h17Plus a then sl 11 8 v else sl 10 8 v
     oz3d v = if h17Plus a then sl 14 13 v else sl 13 11 v
+    remapTaskType raw = case raw of
+      1 -> 2
+      2 -> 6
+      3 -> 5
+      4 -> 7
+      5 -> 4
+      6 -> 3
+      7 -> 0
+      8 -> 1
+      _ -> 0
     macLine v =
-      let mapped = tcMapped (taskClass rf)
+      let mapped = remapTaskType (f 7 4 v)
           label = if mapped /= 0 then "(" <> taskTypeName mapped <> ")" else "((None))"
       in "MacCfg    : TaskType=" <> d mapped <> " " <> label <> " ActiveNE=" <> sl 21 19 v
            <> " SmSrc=" <> sl 3 2 v <> " ReluType=" <> sl 26 24 v <> " OutTrans=" <> sl 28 28 v

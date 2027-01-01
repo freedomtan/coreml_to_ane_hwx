@@ -40,14 +40,12 @@ void print_tiledmasrc_h16(const hwx_state_t *state);
 void print_tiledmadst_h13(const hwx_state_t *state);
 void print_tiledmadst_h16(const hwx_state_t *state);
 void print_kerneldmasrc_h13(const hwx_state_t *state);
-void print_kerneldmasrc_h14(const hwx_state_t *state);
 void print_kerneldmasrc_h16(const hwx_state_t *state);
 void print_kerneldmasrc_h17(const hwx_state_t *state);
 void print_kerneldmasrc_h18(const hwx_state_t *state);
 void print_cachedma_h16(const hwx_state_t *state);
 
 void print_pe_h15(const hwx_state_t *state);
-void print_kerneldmasrc_h15(const hwx_state_t *state);
 const char *get_h15_reg_name(uint32_t addr);
 const char *get_h19_reg_name(uint32_t addr);
 
@@ -789,29 +787,6 @@ void print_pe_h14(const hwx_state_t *state) {
            (quant >> 0) & 0xFF, (quant >> 8) & 0xFF, (quant >> 16) & 0xFF);
 }
 
-void print_kerneldmasrc_h14(const hwx_state_t *state) {
-  printf("        --- KernelDMA Source (0x1900) ---\n");
-  uint32_t master = state->values[H14_KERNELDMA_START/4 + 0]; // 0x1900
-  uint32_t kgstr  = state->values[H14_KERNELDMA_START/4 + 6]; // 0x1918 KernelGroupStride
-  uint32_t kogstr = state->values[H14_KERNELDMA_START/4 + 7]; // 0x191C KernelOCGStride
-
-  printf("        MasterCfg: GroupKernelReuse=%u SparseFmt=%u MasterEn=%u\n",
-         (master >> 4) & 1, (master >> 5) & 1, (master >> 6) & 1);
-  if (kgstr || kogstr)
-    printf("        KernelStride: GroupStride=%u OCGStride=%u\n", kgstr >> 6, kogstr >> 6);
-
-  // 16 Coeff DMA buffers at words 8-23 (0x1920-0x195C)
-  for (int i = 0; i < 16; i++) {
-    uint32_t ccfg  = state->values[H14_KERNELDMA_START/4 + 8  + i]; // CoeffDMAConfig
-    uint32_t cbase = state->values[H14_KERNELDMA_START/4 + 24 + i]; // CoeffBaseAddr
-    uint32_t csz   = state->values[H14_KERNELDMA_START/4 + 40 + i]; // CoeffBfrSize
-    if ((ccfg >> 0) & 1) {
-      printf("        Coeff[%d]: En=1 DataSetId=%u CacheHint=%u Base=0x%08x Size=0x%08x\n",
-             i, (ccfg >> 8) & 0xFF, (ccfg >> 4) & 0xF, cbase >> 6, csz >> 6);
-    }
-  }
-}
-
 void print_pe_h15(const hwx_state_t *state) {
   bool any_pe = false;
   for (int i = 0; i < 16; i++)
@@ -841,28 +816,6 @@ void print_pe_h15(const hwx_state_t *state) {
     uint32_t quant = state->values[H16_PE_START/4 + 14];
     printf("        Quant: Src1ZP=%u Src2ZP=%u OutZP=%u\n",
            (quant >> 0) & 0xFF, (quant >> 8) & 0xFF, (quant >> 16) & 0xFF);
-  }
-}
-
-void print_kerneldmasrc_h15(const hwx_state_t *state) {
-  printf("        --- KernelDMA Source (0x5500) ---\n");
-  uint32_t master = state->values[H16_KERNELDMA_START/4 + 0]; // 0x5500
-  uint32_t kgstr  = state->values[H16_KERNELDMA_START/4 + 6]; // 0x5518
-  uint32_t kogstr = state->values[H16_KERNELDMA_START/4 + 7]; // 0x551C
-
-  printf("        MasterCfg: GroupKernelReuse=%u SparseFmt=%u MasterEn=%u\n",
-         (master >> 4) & 1, (master >> 5) & 1, (master >> 6) & 1);
-  if (kgstr || kogstr)
-    printf("        KernelStride: GroupStride=%u OCGStride=%u\n", kgstr >> 6, kogstr >> 6);
-
-  for (int i = 0; i < 16; i++) {
-    uint32_t ccfg  = state->values[H16_KERNELDMA_START/4 + 8  + i]; // CoeffDMAConfig
-    uint32_t cbase = state->values[H16_KERNELDMA_START/4 + 24 + i]; // CoeffBaseAddr
-    uint32_t csz   = state->values[H16_KERNELDMA_START/4 + 40 + i]; // CoeffBfrSize
-    if ((ccfg >> 0) & 1) {
-      printf("        Coeff[%d]: En=1 DataSetId=%u CacheHint=%u Base=0x%08x Size=0x%08x\n",
-             i, (ccfg >> 8) & 0xFF, (ccfg >> 4) & 0xF, cbase >> 6, csz >> 6);
-    }
   }
 }
 
@@ -2350,6 +2303,12 @@ static void print_data_set_ids(const hwx_state_t *state, uint32_t base,
   }
 }
 
+static void print_kerneldmasrc_h14(const hwx_state_t *state) {
+  printf("        (H14: block at 0x1900, shown in the H16 layout)\n");
+  REMAP(H14_KERNELDMA_START, H16_KERNELDMA_START, 128, print_kerneldmasrc_h16,
+        {0, 0, 2}, {2, 4, 52});
+}
+
 static void print_l2_h14(const hwx_state_t *state) {
   // H14 has one config word for both sources.
   uint32_t cfg = H14_L2_START / 4 + 1;
@@ -2411,7 +2370,7 @@ static const arch_printers_t h15_printers = {
   .print_ne = print_ne_h16, // same register layout as H16
   .print_tiledmasrc = print_tiledmasrc_h15,
   .print_tiledmadst = print_tiledmadst_h16,
-  .print_kerneldmasrc = print_kerneldmasrc_h15,
+  .print_kerneldmasrc = print_kerneldmasrc_h16,
   .print_cachedma = print_cachedma_h16,
 };
 

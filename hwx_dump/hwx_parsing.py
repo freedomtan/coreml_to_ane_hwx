@@ -1020,43 +1020,7 @@ def print_pe_h15(state):
         quant = state.values[base + 14]
         print(f"        Quant: Src1ZP={(quant>>0)&0xFF} Src2ZP={(quant>>8)&0xFF} OutZP={(quant>>16)&0xFF}")
 
-def print_kerneldmasrc_h14(state):
-    print("        --- KernelDMA Source (0x1900) ---")
-    base = H14_KERNELDMA_START // 4
-    master = state.values[base + 0]
-    kgstr = state.values[base + 6]
-    kogstr = state.values[base + 7]
-    
-    print(f"        MasterCfg: GroupKernelReuse={(master>>4)&1} SparseFmt={(master>>5)&1} MasterEn={(master>>6)&1}")
-    if kgstr or kogstr:
-        print(f"        KernelStride: GroupStride={kgstr>>6} OCGStride={kogstr>>6}")
-        
-    for i in range(16):
-        ccfg = state.values[base + 8 + i]
-        cbase = state.values[base + 24 + i]
-        csz = state.values[base + 40 + i]
-        if (ccfg >> 0) & 1:
-            print(f"        Coeff[{i}]: En=1 DataSetId={(ccfg>>8)&0xFF} CacheHint={(ccfg>>4)&0xF} Base=0x{cbase>>6:08x} Size=0x{csz>>6:08x}")
-
 # H15 decoders
-def print_kerneldmasrc_h15(state):
-    print("        --- KernelDMA Source (0x5500) ---")
-    base = H16_KERNELDMA_START // 4
-    master = state.values[base + 0]
-    kgstr = state.values[base + 6]
-    kogstr = state.values[base + 7]
-    
-    print(f"        MasterCfg: GroupKernelReuse={(master>>4)&1} SparseFmt={(master>>5)&1} MasterEn={(master>>6)&1}")
-    if kgstr or kogstr:
-        print(f"        KernelStride: GroupStride={kgstr>>6} OCGStride={kogstr>>6}")
-        
-    for i in range(16):
-        ccfg = state.values[base + 8 + i]
-        cbase = state.values[base + 24 + i]
-        csz = state.values[base + 40 + i]
-        if (ccfg >> 0) & 1:
-            print(f"        Coeff[{i}]: En=1 DataSetId={(ccfg>>8)&0xFF} CacheHint={(ccfg>>4)&0xF} Base=0x{cbase>>6:08x} Size=0x{csz>>6:08x}")
-
 def recover_dimensions_from_l2_cache(state):
     """Recover input W/H/C from L2 Cache/TileDMA registers.
 
@@ -2295,6 +2259,10 @@ def print_data_set_ids(state, base, name, count):
         if state.valid[base // 4 + i]:
             print(f"        {name}{i + 1} DataSetId={(state.values[base // 4 + i] >> 8) & 0xFF}")
 
+def print_kerneldmasrc_h14(state):
+    print("        (H14: block at 0x1900, shown in the H16 layout)")
+    print_remapped(state, H14_KERNELDMA_START, H16_KERNELDMA_START, 128, [(0, 0, 2), (2, 4, 52)], print_kerneldmasrc_h16)
+
 def print_l2_h14(state):
     print("        (H14: block at 0x0500, shown in the H16 layout)")
     # H14 has one config word for both sources.
@@ -2352,7 +2320,7 @@ def report_hwx_state(state, dump_reg_blocks):
         print_l2_h15(state)
         print_tiledmasrc_h15(state)
         print_tiledmadst_h16(state)
-        print_kerneldmasrc_h15(state)
+        print_kerneldmasrc_h16(state)
         print_cachedma_h16(state)
         if dump_reg_blocks:
             blocks = [

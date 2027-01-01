@@ -724,13 +724,15 @@ void print_common_h14(const hwx_state_t *state) {
   // H14 Common layout: 19 registers starting at word 0
   uint32_t indim  = state->values[H14_COMMON_START/4 + 0];  // InDim (packed W+H)
   uint32_t indep  = state->values[H14_COMMON_START/4 + 1];  // InDepth
-  uint32_t chcfg  = state->values[H14_COMMON_START/4 + 2];  // ChannelCfg
+  // ChannelCfg is left unwritten when every tensor is float16 (in=src2=out=2).
+  uint32_t chcfg  = state->valid[H14_COMMON_START/4 + 2]
+                        ? state->values[H14_COMMON_START/4 + 2] : 0x2a;
   uint32_t inch   = state->values[H14_COMMON_START/4 + 3];  // InChannels
   uint32_t outch  = state->values[H14_COMMON_START/4 + 4];  // OutChannels
   uint32_t outdim = state->values[H14_COMMON_START/4 + 5];  // OutDim (packed W+H)
   uint32_t outdep = state->values[H14_COMMON_START/4 + 6];  // OutDepth
   uint32_t conv   = state->values[H14_COMMON_START/4 + 8];  // ConvCfg
-  uint32_t mac    = state->values[H14_COMMON_START/4 + 10]; // NumGroups / MacCfg?
+  uint32_t mac    = state->values[H14_COMMON_START/4 + 14]; // MacCfg
 
   uint32_t infmt  = (chcfg >> 0) & 0x3;
   uint32_t outfmt = (chcfg >> 4) & 0x3;
@@ -745,11 +747,17 @@ void print_common_h14(const hwx_state_t *state) {
   if (kw || kh)
     printf("        ConvCfg: K=%ux%u S=%ux%u P(left/top)=%ux%u\n", kw, kh, sx, sy, pl, pt);
 
-  uint32_t task_type = (mac >> 0) & 0xF;
-  uint32_t active_ne = (mac >> 4) & 0x7;
-  uint32_t small_src = (mac >> 7) & 0x1;
-  uint32_t relu_type = (mac >> 8) & 0x7;
-  printf("        MacCfg: TaskType=%u ActiveNE=%u SmallSrc=%u ReluType=%u\n", task_type, active_ne, small_src, relu_type);
+  // Same bit positions as H16; task_type is only 3 bits wide on H14.
+  uint32_t task_type = get_task_type_mapping(
+      state->subtype == 5 ? (mac >> 4) & 0x7 : (mac >> 4) & 0xF);
+  uint32_t active_ne = (mac >> 19) & 0x7;
+  uint32_t small_src = (mac >> 2) & 0x3;
+  uint32_t out_trans = (mac >> 28) & 0x1;
+  uint32_t fill_lower = (mac >> 29) & 0x1;
+  printf("        MacCfg: TaskType=%u (%s) ActiveNE=%u SmallSrc=%u OutTrans=%u "
+         "FillLowerNE=%u\n",
+         task_type, task_type ? get_hw_task_type_name(task_type) : "None",
+         active_ne, small_src, out_trans, fill_lower);
 }
 
 void print_l2_h14(const hwx_state_t *state) {
@@ -2137,14 +2145,14 @@ void print_tiledmasrc_h16(const hwx_state_t *state) {
     if (state->valid[(H16_TILEDMA_SRC_START + 0x78 + (i * 0x10)) / 4]) {
       printf("        %sComp       : En=%u (%s) PF=%u MBS=%u Lossy=%u "
              "MdTag=0x%x\n",
-             src_names[i], src->compinfo[i].compressed_enable,
-             src->compinfo[i].compressed_enable ? "Enabled" : "Disabled",
-             src->compinfo[i].packing_format, src->compinfo[i].macroblock_size,
-             src->compinfo[i].lossy_mode, src->compinfo[i].md_user_tag);
+             src_names[i], src->comp[i].info.compressed_enable,
+             src->comp[i].info.compressed_enable ? "Enabled" : "Disabled",
+             src->comp[i].info.packing_format, src->comp[i].info.macroblock_size,
+             src->comp[i].info.lossy_mode, src->comp[i].info.md_user_tag);
       printf("        %sCompSize   : 0x%08x%08x\n", src_names[i],
-             src->compsize_hi[i], src->compsize_lo[i]);
+             src->comp[i].size_hi, src->comp[i].size_lo);
       printf("        %sCropOffset : 0x%08x\n", src_names[i],
-             src->cropoffset[i]);
+             src->comp[i].crop_offset);
     }
 
     // Wrap Dynamic / Dependency Offset
@@ -2492,6 +2500,38 @@ static const arch_printers_t h15_printers = {
   .print_cachedma = print_cachedma_h16,
 };
 
+// Some generations insert registers in the middle of a block. Print them with
+// the H16 printer from a copy of the state that has those words removed.
+static void print_without_words(const hwx_state_t *state, uint32_t base,
+                                uint32_t len, uint32_t at, uint32_t n,
+                                void (*print)(const hwx_state_t *)) {
+  hwx_state_t *view = malloc(sizeof(*view));
+  if (!view)
+    return;
+  memcpy(view, state, sizeof(*view));
+  uint32_t from = base + at + n, to = base + at, count = len - at - n;
+  memmove(&view->values[to], &view->values[from], count * sizeof(view->values[0]));
+  memmove(&view->valid[to], &view->valid[from], count * sizeof(view->valid[0]));
+  print(view);
+  free(view);
+}
+
+// H19 inserts one NE register at word 1.
+static void print_ne_h19(const hwx_state_t *state) {
+  print_without_words(state, H16_NE_START / 4, 64, 1, 1, print_ne_h16);
+}
+
+// H18 and H19 insert two TileDMA registers: source words 4-5, dest words 2-3.
+static void print_tiledmasrc_h18(const hwx_state_t *state) {
+  print_without_words(state, H16_TILEDMA_SRC_START / 4, 128, 4, 2,
+                      print_tiledmasrc_h16);
+}
+
+static void print_tiledmadst_h18(const hwx_state_t *state) {
+  print_without_words(state, H16_TILEDMA_DST_START / 4, 64, 2, 2,
+                      print_tiledmadst_h16);
+}
+
 static const arch_printers_t h16_printers = {
   .print_common = print_common_h16,
   .print_l2 = print_l2_h16,
@@ -2522,8 +2562,8 @@ static const arch_printers_t h18_printers = {
   .print_pe_index = print_pe_index_h16,
   .print_pe = print_pe_h18,
   .print_ne = print_ne_h16,  // H18 uses H16 NE
-  .print_tiledmasrc = print_tiledmasrc_h16,  // H18 uses H16 TileDMA
-  .print_tiledmadst = print_tiledmadst_h16,
+  .print_tiledmasrc = print_tiledmasrc_h18,
+  .print_tiledmadst = print_tiledmadst_h18,
   .print_kerneldmasrc = print_kerneldmasrc_h18,
   .print_cachedma = print_cachedma_h16,
 };
@@ -2533,9 +2573,9 @@ static const arch_printers_t h19_printers = {
   .print_l2 = print_l2_h18,
   .print_pe_index = print_pe_index_h16,
   .print_pe = print_pe_h18,
-  .print_ne = print_ne_h16,  // H19 uses H16 NE
-  .print_tiledmasrc = print_tiledmasrc_h16,  // H19 uses H16 TileDMA
-  .print_tiledmadst = print_tiledmadst_h16,
+  .print_ne = print_ne_h19,
+  .print_tiledmasrc = print_tiledmasrc_h18,
+  .print_tiledmadst = print_tiledmadst_h18,
   .print_kerneldmasrc = print_kerneldmasrc_h18,
   .print_cachedma = print_cachedma_h16,
 };

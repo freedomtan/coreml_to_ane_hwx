@@ -558,6 +558,11 @@ function parseStateRegisters(state, cpusubtype) {
     cout = state.values[4] & 0x1FFFF;
     wout = outdim & 0x7FFF;
     hout = (outdim >> 16) & 0x7FFF;
+
+    // ChCfg is word 2 and is left unwritten when every tensor is float16.
+    const chCfg = state.valid[2] ? state.values[2] : 0x2A;
+    inFmtName = getChFmtName(chCfg & 3);
+    outFmtName = getChFmtName((chCfg >> 4) & 3);
   }
 
   // 2. Convolution Config (COMMON_CONV). Word offset 10 on H16+ (matches
@@ -593,10 +598,10 @@ function parseStateRegisters(state, cpusubtype) {
     l2.ResBase = state.values[l2Base + 14];
   }
 
-  // 3b. Common.MacCfg (word offset 15 on H16+, word offset 10 on H14/H15).
+  // 3b. Common.MacCfg (word offset 15 on H16+, word offset 14 on H14/H15).
   // Bit layout confirmed identical across H16/H17/H18/H19 in
   // hwx_parsing.py's print_common_h16 (both instr_ver branches agree);
-  // H14's own layout (print_common_h14) uses different bit positions.
+  // H14/H15 use the same positions one word earlier.
   // LIT:BEGIN(get_task_type_mapping)
   const task_type_mapped_dict = {0: 0, 1: 2, 2: 6, 3: 5, 4: 7, 5: 4, 6: 3, 7: 0, 8: 1};
   // LIT:END(get_task_type_mapping)
@@ -627,12 +632,14 @@ function parseStateRegisters(state, cpusubtype) {
     outTrans = (m >> 28) & 1;
     fillLowerNE = (m >> 29) & 1;
   } else if (cpusubtype === 5 || cpusubtype === 6) {
-    commonMacCfgValid = state.valid[10] === 1;
-    const m = commonMacCfgValid ? state.values[10] : 0;
-    taskTypeRaw = m & 0xF;
-    activeNE = (m >> 4) & 7;
-    smallSrc = (m >> 7) & 1;
-    reluTypeCommon = (m >> 8) & 7;
+    // Word 14, with the same bit positions as H16; task_type is 3 bits on H14.
+    commonMacCfgValid = state.valid[14] === 1;
+    const m = commonMacCfgValid ? state.values[14] : 0;
+    taskTypeRaw = (m >> 4) & (cpusubtype === 5 ? 0x7 : 0xF);
+    activeNE = (m >> 19) & 7;
+    smallSrc = (m >> 2) & 3;
+    outTrans = (m >> 28) & 1;
+    fillLowerNE = (m >> 29) & 1;
   }
   taskTypeMapped = task_type_mapped_dict[taskTypeRaw] !== undefined ? task_type_mapped_dict[taskTypeRaw] : 0;
   const isPEActive = commonMacCfgValid && taskTypeMapped !== 0;
@@ -714,7 +721,8 @@ function parseStateRegisters(state, cpusubtype) {
   let ne = {};
   const neBase = (cpusubtype >= 7) ? 0x1240 : 0x0340;
   const kernel_cfg = state.values[neBase + 0];
-  const ne_maccfg = state.values[neBase + 1];
+  // H19 inserts one NE register at word 1.
+  const ne_maccfg = state.values[neBase + (cpusubtype === 11 ? 2 : 1)];
 
   let kfmt = 0, pen = 0, pbits = 0, sen = 0, reuse = 0, sbs = 0, asym = 0, detectZeros = 0;
   if (cpusubtype >= 7) {

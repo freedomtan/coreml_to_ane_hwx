@@ -724,20 +724,21 @@ typedef struct {
   uint32_t res_4d70_74[2];  // Words 28-29
 
   struct {
-    uint32_t compressed_enable : 1;  // [0]
-    uint32_t pad0 : 1;
-    uint32_t macroblock_size : 1;  // [2]
-    uint32_t pad1 : 1;
-    uint32_t packing_format : 6;  // [9:4]
-    uint32_t pad2 : 3;
-    uint32_t lossy_mode : 1;  // [13]
-    uint32_t pad3 : 10;
-    uint32_t md_user_tag : 8;  // [31:24]
-  } compinfo[2];               // Words 30 (Src1), 34 (Src2)
-
-  uint32_t compsize_lo[2];  // Word 31, 35
-  uint32_t compsize_hi[2];  // Word 32, 36
-  uint32_t cropoffset[2];   // Word 33, 37
+    struct {
+      uint32_t compressed_enable : 1;  // [0]
+      uint32_t pad0 : 1;
+      uint32_t macroblock_size : 1;  // [2]
+      uint32_t pad1 : 1;
+      uint32_t packing_format : 6;  // [9:4]
+      uint32_t pad2 : 3;
+      uint32_t lossy_mode : 1;  // [13]
+      uint32_t pad3 : 10;
+      uint32_t md_user_tag : 8;  // [31:24]
+    } info;                // Words 30 (Src1), 34 (Src2)
+    uint32_t size_lo;      // Word 31, 35
+    uint32_t size_hi;      // Word 32, 36
+    uint32_t crop_offset;  // Word 33, 37
+  } comp[2];
 
   uint32_t res_4d98_b4[8];  // Words 38-45
 
@@ -955,6 +956,7 @@ typedef struct {
 } __attribute__((packed)) ane_ne_h18_t;
 
 // [0x4900] Neural Engine (NE) Block (H19)
+// H19 is the H18 layout with one register inserted at word 1.
 typedef struct {
   struct {
     uint32_t kernel_fmt : 2;           // [1:0]
@@ -971,12 +973,24 @@ typedef struct {
     uint32_t detect_zeros : 1;         // [28]
     uint32_t pad2b : 3;                // [31:29]
   } kernel_cfg;
+  uint32_t res_word1;  // inserted on H19; not seen written
   struct {
-    uint32_t op_mode : 6;      // [5:0]
-    uint32_t kernel_mode : 5;  // [10:6]
-    uint32_t pad0 : 16;
-    uint32_t small_src_mode : 2;  // [28:27]
-    uint32_t pad1 : 3;
+    uint32_t op_mode : 3;         // [2:0]
+    uint32_t kernel_mode : 1;     // [3]
+    uint32_t bias_en : 1;         // [4]
+    uint32_t pass_en : 1;         // [5]
+    uint32_t mv_bias_en : 1;      // [6]
+    uint32_t pad0 : 1;            // [7]
+    uint32_t bin_point : 6;       // [13:8]
+    uint32_t post_en : 1;         // [14]
+    uint32_t pad1 : 1;            // [15]
+    uint32_t nl_mode : 2;         // [17:16]
+    uint32_t pad2 : 1;            // [18]
+    uint32_t max_pool_en : 1;     // [19]
+    uint32_t arg_sel : 4;         // [23:20]
+    uint32_t pad3 : 2;            // [25:24]
+    uint32_t double_int8_en : 1;  // [26]
+    uint32_t pad4 : 5;            // [31:27]
   } mac_cfg;
   uint32_t matrix_bias;
   uint32_t ne_bias;
@@ -1000,7 +1014,6 @@ typedef struct {
   uint32_t sr_seed[4];
   uint32_t quant_zero_point;
   uint32_t res12;
-  uint32_t trace_cfg;  // 0x4934
 } __attribute__((packed)) ane_ne_h19_t;
 
 typedef struct {

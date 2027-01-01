@@ -388,12 +388,12 @@ The ChannelCfg register encodes data types using 2-bit fields on H14-H17, wideni
 
 **Important Behavior When `ChannelCfg` Is Omitted**: `ChannelCfg` is frequently absent from a task's instruction stream when it does not change from the previous task. On hardware, the register retains its carried value (or `0` if never written). Because the reference parsers (`hwx_parsing.m`/`.py`) start each task from a zeroed register file, their fallback differs by generation:
 
-* **H14/H15 (`print_common_h14`)**: reads an unwritten `ChannelCfg` word as raw `0` and prints `uint8`. **This is wrong**: the compiler leaves the word unwritten for all-`fp16` H14/H15 tasks, so an unwritten word means `float16`, as on H16+.
+* **H14/H15 (`print_common_h14`)**: treats an unwritten `ChannelCfg` as `float16`, as on H16+: the compiler leaves the word unwritten for all-`fp16` H14/H15 tasks. (Earlier parser versions read raw `0` and printed `uint8`.)
 * **H16+ (`print_common_h16`)**: when `Common` word 0 is unwritten (`!state->valid[0]`), both parsers explicitly substitute `2` (`float16`) for `infmt`, `src2infmt`, and `outfmt`.
 
 ```c
 // Reference-parser behavior (per-task zeroed state).
-// H14/H15 should take the FLOAT16 branch too when the word is unwritten.
+// The same applies to H14/H15 (word 2).
 if (arch >= H16 && !chcfg_valid) {
     infmt = src2infmt = outfmt = 2;  // FLOAT16
 } else if (arch >= H18) {
@@ -505,7 +505,7 @@ Controls the layout, datatype, and density of model weights. This section descri
 Determines what mathematical operation the core execution units perform.
 
 > [!IMPORTANT]
-> **H19 NE register offsets.** Compiled H19 (`cpusubtype 11`) files insert one register at NE word 1: `KernelCfg` stays at word 0, **`MacCfg` is word 2** (byte `0x4908`), `PostScale` word 5 and **`RcasConfig` word 6** (byte `0x4918`). The values use the H16 bit layout (an RCAS task reads `MacCfg = 0x183c0d`, `RcasConfig = 0x12003` on both). This does not match `ane_ne_h19_t` in `ane_hwx_regs.h`, and the parsers decode H19 with the H16 NE printer, so they report the wrong `MacCfg` and `RcasConfig` there. The bit layout below applies to H16–H19.
+> **H19 NE register offsets.** Compiled H19 (`cpusubtype 11`) files insert one register at NE word 1: `KernelCfg` stays at word 0, **`MacCfg` is word 2** (byte `0x4908`), `PostScale` word 5 and **`RcasConfig` word 6** (byte `0x4918`). The values use the H16 bit layout (an RCAS task reads `MacCfg = 0x183c0d`, `RcasConfig = 0x12003` on both). The parsers skip the inserted word before applying the H16 NE printer. The bit layout below applies to H16–H19.
 * **op** (`bits [2:0]`): Core Operation
   * `0`: Conv
   * `1`: EWSqr (ElementWise Square)
@@ -721,7 +721,7 @@ Texture-cache crop window for the two sources: **s1x** (`bits [5:0]`), **s1y** (
 Feeds tile data from DRAM into the Convolution/NE pipeline for up to two sources (`Src1`/`Src2`); word numbers below are relative to the block base and describe `print_tiledmasrc_h16`. Many words in `ane_tiledmasrc_h16_t` are marked `res`/`unk` in the header and are not decoded by any parser (printed as raw hex, if at all) — only fields the parsers actually interpret are listed here.
 
 > [!IMPORTANT]
-> **H18 and H19 shift these word numbers.** Two registers are inserted from word 4: the Src1 strides start at word 6 (H16: 4), Src2 at 12 (H16: 10), `Fmt` is at 28/29 (H16: 26/27) and the Src1 crop offset at 35 (H16: 33). The numbers below are for H16/H17.
+> **H18 and H19 shift these word numbers** (TileDMA Destination too: two registers are inserted from word 2, moving strides to 6-9 and `DstFmt` to 16). The format words also differ in bit layout on H18/H19 (`0x00008313` in the source word where H16 has `0x01003103` for the same model), so do not apply the H16 field decode to them; their layout is not yet worked out. In the source block, two registers are inserted from word 4: the Src1 strides start at word 6 (H16: 4), Src2 at 12 (H16: 10), `Fmt` is at 28/29 (H16: 26/27) and the Src1 crop offset at 35 (H16: 33). The numbers below are for H16/H17.
 
 #### DMAConfig (Words 0-1, one per source)
 * **enable** (`bit [0]`): Enable this source's DMA.
@@ -921,7 +921,7 @@ Due to stateful register persistence in `.hwx` execution, PE configurations (lik
    * **H14/H15 (`cpusubtype == 5 / 6`)**: `MacCfg` is at Common word index **14**.
      `task_type = (state.values[14] >> 4) & 0x7` on H14 (the field is 3 bits), `& 0xF` on H15. `SetCommonTaskType` writes this word.
 
-     Earlier revisions (and `hwx_parsing`'s `print_common_h14`, and `h14_register_map.md`) use word 10 and bits `[3:0]`, which is wrong: compiled pooling, global-pooling and elementwise models put `task_type` 1, 5 and 3 in word 14, as H16 does in word 15, and never write word 10. The parsers therefore report `TaskType=0` for these H14/H15 tasks.
+     Earlier revisions of this guide, the parsers and `h14_register_map.md` used word 10 and bits `[3:0]`, which is wrong: compiled pooling, global-pooling and elementwise models put `task_type` 1, 5 and 3 in word 14, as H16 does in word 15, and never write word 10.
 
 2. **Map the raw task type value to hardware category:**
    * Apply this mapping logic:
@@ -1295,17 +1295,17 @@ These points were found while writing an independent Haskell parser (`hwx_dump/h
 | 5 | Section 9 sample code | Indexed a 8192-entry array by byte address (out-of-bounds write). **Fixed above.** |
 | 6 | Common `MacCfg` word | Word 15 (byte `0x3C`) on every H16-H19 generation. The reference's `print_pe_h16` has a dead branch that tests word 18 on H17+, but that function only runs on H16, so output is unaffected. |
 | 7 | `ChannelCfg` format names | `ChannelCfg` (`4 = e4m3`) and `NE.KernelCfg` (`3 = e4m3`) genuinely use distinct raw codes for E4M3 — confirmed empirically on real H18 `pytorch_fp8_conv.mlmodelc/model.hwx`. `ch_fmt_doc_table`, `.m`, `.py`, `.js`, and `exp/haskell` (`Hwx/Arch.hs`) now all agree. **Fixed above (section 5).** |
-| 8 | `TileDMA Src` compression words | The layout is `Info, SizeLo, SizeHi, CropOffset` per source, as the register names say (H16/H17 words 30-33 and 34-37). Apple's H16/H17 samples only set words 33 and 37, on tasks with Src1 and Src2 enabled respectively: the two crop offsets. `hwx_parsing.m`'s C arrays (`compinfo[2]`, `compsize_lo[2]`, ...) assume both infos come first, so it shows Src1's crop offset as Src2's size. **This is a reference-parser bug.** |
+| 8 | `TileDMA Src` compression words | The layout is `Info, SizeLo, SizeHi, CropOffset` per source, as the register names say (H16/H17 words 30-33 and 34-37). Apple's H16/H17 samples only set words 33 and 37, on tasks with Src1 and Src2 enabled respectively: the two crop offsets. Earlier `hwx_parsing.m` C arrays assumed both infos come first, and showed Src1's crop offset as Src2's size (fixed). |
 | 9 | PE source-config bits (H17) | `ane_hwx_regs.h` comments say `relu`=1, `transpose`=3, `idx`=15:12, but the C bit-fields (which the reference actually uses) put them at 0, 1 and 13:10. The port follows the bit-fields. |
 | 10 | H17/H18 L2 stride words | The reference prints whole 32-bit words with a literal trailing `0`; H16 extracts the 17-bit field at `[20:4]`. Both are reproduced, because the output is what the existing tooling and golden files expect. |
 | 11 | Per-task vs. carried state | See section 5; the Haskell port offers both (`--carry`). |
 | 12 | `LC_THREAD` with a bogus flavor count | The reference never terminates the last state row when `count` exceeds the command size (its `k == count - 1` test is unreachable), swallowing the blank line before the next `Load Command`. Cosmetic; the port ends the row. |
 | 13 | Extra `-r` call | With `-r`, the reference additionally runs the H16 KernelDMA printer after the block dump on every dense generation, reading the fixed `0x5500` window (so on H14 it prints only a header). Reproduced for parity. |
 | 14 | `__KERN_n` segments | Treated by the reference as FP16 look-up-table data (`LUT Coefficient Analysis`). This is a heuristic print of raw weight/LUT bytes, not a structural decode. |
-| 15 | H14/H15 `MacCfg` | Word 14, not word 10 (section 7). Parser bug. |
-| 16 | H14/H15 `ChannelCfg` | Same codes as H16+, and unwritten means `float16` (section 5). Parser bug. |
-| 17 | H19 NE block | One register is inserted at word 1 (section 6.1). Parser and header bug. |
-| 18 | H18/H19 `TileDMA Src` | Two registers are inserted from word 4 (section 6.4). |
+| 15 | H14/H15 `MacCfg` | Word 14, not word 10 (section 7). Fixed in the parsers. |
+| 16 | H14/H15 `ChannelCfg` | Same codes as H16+, and unwritten means `float16` (section 5). Fixed in the parsers. |
+| 17 | H19 NE block | One register is inserted at word 1 (section 6.1). Fixed in the parsers and header. |
+| 18 | H18/H19 `TileDMA` | Two registers are inserted from word 4 (Src) and word 2 (Dst) (section 6.4). Fixed in the parsers; the H18/H19 format-word layout is still unknown. |
 
 ### Other ANE-specific load commands
 

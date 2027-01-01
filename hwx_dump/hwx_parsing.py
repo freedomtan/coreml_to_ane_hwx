@@ -1,3 +1,4 @@
+import copy
 import struct
 import sys
 import os
@@ -912,13 +913,14 @@ def print_common_h14(state):
     base = H14_COMMON_START // 4
     indim  = state.values[base + 0]
     indep  = state.values[base + 1]
-    chcfg  = state.values[base + 2]
+    # ChannelCfg is left unwritten when every tensor is float16.
+    chcfg  = state.values[base + 2] if state.valid[base + 2] else 0x2a
     inch   = state.values[base + 3]
     outch  = state.values[base + 4]
     outdim = state.values[base + 5]
     outdep = state.values[base + 6]
     conv   = state.values[base + 8]
-    mac    = state.values[base + 10]
+    mac    = state.values[base + 14]
     
     infmt  = (chcfg >> 0) & 0x3
     outfmt = (chcfg >> 4) & 0x3
@@ -945,11 +947,14 @@ def print_common_h14(state):
     if kw or kh:
         print(f"        ConvCfg: K={kw}x{kh} S={sx}x{sy} P(left/top)={pl}x{pt}")
         
-    task_type = (mac >> 0) & 0xF
-    active_ne = (mac >> 4) & 0x7
-    small_src = (mac >> 7) & 0x1
-    relu_type = (mac >> 8) & 0x7
-    print(f"        MacCfg: TaskType={task_type} ActiveNE={active_ne} SmallSrc={small_src} ReluType={relu_type}")
+    # Same bit positions as H16; task_type is only 3 bits wide on H14.
+    task_type = get_task_type_mapping((mac >> 4) & (0x7 if state.subtype == 5 else 0xF))
+    task_name = get_hw_task_type_name(task_type) if task_type else "None"
+    active_ne = (mac >> 19) & 0x7
+    small_src = (mac >> 2) & 0x3
+    out_trans = (mac >> 28) & 0x1
+    fill_lower = (mac >> 29) & 0x1
+    print(f"        MacCfg: TaskType={task_type} ({task_name}) ActiveNE={active_ne} SmallSrc={small_src} OutTrans={out_trans} FillLowerNE={fill_lower}")
 
 def print_l2_h14(state):
     print("        --- L2 Cache (0x0500) ---")
@@ -2412,6 +2417,14 @@ def report_hwx_state_json(state):
     }
     return dict_out
 
+def print_without_words(state, base, length, at, n, printer):
+    """Print a block that has n inserted registers with its H16 printer."""
+    view = copy.copy(state)
+    view.values, view.valid = state.values[:], state.valid[:]
+    for arr in (view.values, view.valid):
+        arr[base + at:base + length - n] = arr[base + at + n:base + length]
+    printer(view)
+
 def report_hwx_state(state, dump_reg_blocks):
     if state.instr_ver == 11:
         print_common_h14(state)
@@ -2455,7 +2468,10 @@ def report_hwx_state(state, dump_reg_blocks):
             dump_hw_blocks(state, blocks, lambda addr: get_reg_name(addr, state.subtype))
     elif state.instr_ver > 11:
         print_common_h16(state)
-        print_ne_h16(state)
+        if state.subtype == 11:  # H19 inserts one NE register at word 1
+            print_without_words(state, H16_NE_START // 4, 64, 1, 1, print_ne_h16)
+        else:
+            print_ne_h16(state)
         print_pe_index_h16(state)
         if state.subtype == 9:
             print_pe_h17(state)
@@ -2464,8 +2480,12 @@ def report_hwx_state(state, dump_reg_blocks):
         else:
             print_pe_h16(state)
         print_l2_h16(state)
-        print_tiledmasrc_h16(state)
-        print_tiledmadst_h16(state)
+        if state.subtype in (10, 11):  # two inserted registers on H18/H19
+            print_without_words(state, H16_TILEDMA_SRC_START // 4, 128, 4, 2, print_tiledmasrc_h16)
+            print_without_words(state, H16_TILEDMA_DST_START // 4, 64, 2, 2, print_tiledmadst_h16)
+        else:
+            print_tiledmasrc_h16(state)
+            print_tiledmadst_h16(state)
         print_kerneldmasrc_h16(state)
         print_cachedma_h16(state)
         if dump_reg_blocks:

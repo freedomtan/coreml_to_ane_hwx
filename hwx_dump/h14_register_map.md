@@ -67,7 +67,8 @@ Word Index is computed as `HW Addr (OLD) / 4`.
 | **7** | `0x001C` | `0x001C` | **NumGroups** | Batch size / Number of groups. |
 | **8** | `0x0020` | `0x0020` | **ConvCfg** | **KW**: 0-5, **KH**: 6-11, **SX**: 13-14, **SY**: 15-16, **PX**: 17-21, **PY**: 22-26, **OX**: 28-29, **OY**: 30-31. |
 | **9** | `0x0024` | `0x0024` | **ConvCfg3d** | **Kd**: 0-5, **Sz**: 6-11, **Pz**: 12-16, **Oz**: 17-21. |
-| **10** | `0x0028` | `0x0028` | **MacCfg** | **TaskType**: 0-3, **ActiveNE**: 4-6, **SmallSrc**: 7, **ReluType**: 8-10. |
+| **10** | `0x0028` | `0x0028` | (unknown) | Earlier listed as MacCfg; MacCfg is word 14. |
+| **14** | `0x0038` | `0x0038` | **MacCfg** | **SourceRouting**: 0-1, **SmallSrc**: 2-3, **TaskType**: 4-6, **ActiveNE**: 19-21, **OutputTranspose**: 28, **FillLowerNE**: 29. |
 | ... | ... | ... | ... | ... |
 | **0x240** | `0x0900` | `0x4500` | **PEConfig** | **PoolMode**: 0-1, **Operation**: 2-4, **NLMode**: 12-13. |
 | **0x350** | `0x0D00` | `0x4900` | **KernelCfg** | **Fmt**: 0-1, **PalettizedEn**: 2, **SparseEn**: 8. |

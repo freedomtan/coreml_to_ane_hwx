@@ -122,22 +122,25 @@ headerBytes a
 --
 -- The reference parsers use one table for every generation (the guide
 -- flags H14/H15's raw 0/1 meaning as unverified), so this is deliberately
--- not parameterised by architecture.  Value 3 is E4M3 (H18+ only).
+-- not parameterised by architecture.  Matches get_ch_fmt_name: value 4 is E4M3.
 chFmtName :: Int -> Builder
 chFmtName = \case
   0 -> "uint8"
   1 -> "int8"
   2 -> "float16"
+  4 -> "e4m3"
+  _ -> "Unknown"
+
+-- | Weight (kernel) format names (matches get_kernel_fmt_name; value 3 is E4M3).
+kernelFmtName :: Int -> Builder
+kernelFmtName = \case
+  0 -> "uint8"
+  1 -> "int8"
+  2 -> "fp16"
   3 -> "e4m3"
   4 -> "int4"
   5 -> "e2m1"
   _ -> "Unknown"
-
--- | Weight (kernel) format names; identical except FLOAT16 is spelled fp16.
-kernelFmtName :: Int -> Builder
-kernelFmtName = \case
-  2 -> "fp16"
-  n -> chFmtName n
 
 -- | Element width selected by the L2 DMA format field.
 data L2DmaFmt = Dma8b | Dma16b | Dma32b | DmaUnknown

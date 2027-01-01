@@ -153,7 +153,7 @@ The header size depends on the hardware generation:
 > [!IMPORTANT]
 > **Correction (verified against 70 real `.hwx` files).** Earlier revisions of this guide, and `ane_header_h16_t` in `ane_hwx_regs.h`, described a 40-byte H16+ header ending in a `dtid` field at `Header[9]`. That word is not a header field: it is the first word of the instruction stream. Decoding the stream from word 10 silently drops the first instruction (typically the 16-word KernelDMA burst); decoding H14/H15 from word 9 corrupts the Common block. The first-word values `0xFFC01540` (H16+) and `0xB60F0000`/`0x00E001E0` (H14/H15) are instruction headers, not IDs.
 >
-> Consequences for tools that print the "old" fields: on **H16+**, `DTID` is just the low half of the first instruction header (e.g. `0x1540`); on **H14/H15**, `TSR`/`TDE`/`ENE`/`DTID` are decoded from instruction words and are meaningless. `hwx_parsing.m`, `.py` and the Haskell port still print them, for output parity with each other.
+> `ane_header_h16_t` (via `literate/td_header.lit.md`), `hwx_parsing.m`, `hwx_parsing.py`, and `hwx_dump_js/hwx_parser.js` have been updated to the true 36-byte (H16+) / 32-byte (H14/H15) layout without `dtid`, and no longer print `ENE`/`TSR`/`TDE` on H14/H15.
 
 #### C Structural Representation:
 <!-- LIT:BEGIN(ane_header_h16_doc) -->
@@ -185,9 +185,6 @@ typedef struct __attribute__((packed)) {
     } ctrl_flags;             // 0x020 Header[8] (H16+ only; H14/H15 ends at 0x01c / 32 B)
 } ane_header_h16_t;           // 36 bytes (0x24); word 9 (0x024) is the first instruction word
 <!-- LIT:END(ane_header_h16_doc) -->
-
-> [!NOTE]
-> `dtid` (Dependent Task ID) is reserved for task dependency synchronization. However, in typical compiled CoreML models, this field is seldom used (or set to `0` or `0x0001` without active hardware blocking), meaning it can usually be ignored in high-level visualizations.
 
 ---
 
@@ -311,10 +308,10 @@ for (int i = 0; i < num_tasks; i++) {
 This stateful behavior is why many registers (especially ChannelCfg for data format) appear "missing" in later tasks - they're inherited from earlier tasks that set them.
 
 > [!IMPORTANT]
-> **Register-file size.** H14+ instructions carry a 15-bit *word* address (so 32 768 words suffice), but H13 instructions carry a 26-bit *byte* address and its TileDMA/KernelDMA blocks sit at word indices `0x4E00` and `0x7E00`. An 8192-entry array (as in earlier revisions of this guide) silently drops them. Use **0x20000 words**, or a sparse map keyed by word index, and bounds-check writes. (The Haskell port uses a sparse `IntMap`, which also gives the "was this register ever written?" test for free.)
+> **Register-file size.** H14+ instructions carry a 15-bit *word* address (so 32 768 words suffice), but H13 instructions carry a 26-bit *byte* address and its TileDMA/KernelDMA blocks sit at word indices `0x4E00` and `0x7E00`. An 8192-entry array (as in earlier revisions of this guide) silently drops them. Use **0x20000 words**, or a sparse map keyed by word index, and bounds-check writes. (On branch `exp/haskell`, the Haskell port uses a sparse `IntMap`, which also gives the "was this register ever written?" test for free.)
 
 > [!IMPORTANT]
-> **Carryover vs. per-task state.** The reference parsers (`hwx_parsing.m`/`.py`) start every task from an *empty* register file, so each task's report shows only what that task itself programs; the carryover model above describes the hardware, and shows more registers per task (for example `NECfg`, `Src2Cfg`). Both are legitimate views. The Haskell port defaults to the reference behaviour and enables the hardware view with `--carry`.
+> **Carryover vs. per-task state.** The reference parsers (`hwx_parsing.m`/`.py`) start every task from an *empty* register file, so each task's report shows only what that task itself programs; the carryover model above describes the hardware, and shows more registers per task (for example `NECfg`, `Src2Cfg`). Both are legitimate views. (On branch `exp/haskell`, the Haskell port defaults to the reference behaviour and enables the hardware view with `--carry`.)
 
 ### Block Base Addresses
 Registers are organized into functional hardware blocks. Because the base addresses (offsets) of these blocks shift between generations, you must look up the correct block base index:
@@ -389,34 +386,13 @@ The ChannelCfg register encodes data types using 2-bit fields on H14-H17, wideni
   * `0x5` (5): E2M1 - newest known future ISA version only
 <!-- LIT:END(ch_fmt_doc_table) -->
 
-**Critical Implementation Detail**: The ChannelCfg register is **frequently not written** in the instruction stream when tasks use the architecture's default format. Your parser must handle missing ChannelCfg values by applying architecture-specific defaults:
+**Important Behavior When `ChannelCfg` Is Omitted**: `ChannelCfg` is frequently absent from a task's instruction stream when it does not change from the previous task. On hardware, the register simply retains its carried value (or `0` if never written). The reference parsers (`hwx_parsing.m`/`.py`) do **not** apply a per-generation fallback: because they start each task from a zeroed register file, an unwritten `ChannelCfg` reads as raw `0` and is printed as `uint8` using the same table on every generation. The raw H14/H15 encoding table above remains unverified.
 
-* **H14/H15 Default**: INT8 (value 0)
-  - Apple's compiler quantizes models to INT8 for these older architectures by default
-  - Register `0x0008` (H14/H15) often omitted from instruction stream
-  
-* **H16+ Default**: FLOAT16 (value 2)
-  - Newer architectures (H16, H17, H18) use FP16 natively
-  - Register `0x0000` (H16+) often omitted when FP16 is used
-  - Models compiled with `-t h16` or higher typically run in FP16 unless explicitly quantized
-
-**Parser Implementation**:
 ```c
-// Pseudocode for handling data format
-if (chcfg_register_present) {
-    infmt = chcfg & 0x3;
-    outfmt = (chcfg >> 4) & 0x3;
-} else {
-    // Apply architecture default
-    if (arch >= H16) {
-        infmt = outfmt = FLOAT16;  // 0x2
-    } else {
-        infmt = outfmt = INT8;     // 0x0
-    }
-}
+// Reference-parser behavior (per-task zeroed state, no per-gen fallback):
+uint32_t infmt  = chcfg & 0x3;          // 0 if unwritten -> uint8
+uint32_t outfmt = (chcfg >> 4) & 0x3;   // 0 if unwritten -> uint8
 ```
-
-This default behavior reflects Apple's compilation strategy: older ANE generations prioritize power efficiency through quantization (INT8), while newer generations have sufficient power budget and hardware support for native FP16 computation.
 
 #### Convolution Configuration (ConvCfg Register)
 
@@ -432,6 +408,8 @@ The ConvCfg register contains convolution kernel parameters:
 * `bits [16:15]`: Stride Y (0-3)
 * `bits [21:17]`: Padding X (0-31)
 * `bits [26:22]`: Padding Y (0-31)
+* `bits [29:28]`: Output Stride/Offset X (`ox`, H16: `Ox-1`)
+* `bits [31:30]`: Output Stride/Offset Y (`oy`, H16: `Oy-1`)
 
 **Parser Implementation**:
 ```c
@@ -444,6 +422,8 @@ if (register_valid(conv_addr)) {
     uint32_t stride_y = (conv >> 15) & 0x3;
     uint32_t pad_x = (conv >> 17) & 0x1F;
     uint32_t pad_y = (conv >> 22) & 0x1F;
+    uint32_t ox = (conv >> 28) & 0x3;
+    uint32_t oy = (conv >> 30) & 0x3;
 }
 ```
 
@@ -508,8 +488,8 @@ Controls the layout, datatype, and density of model weights. This section descri
 * **asym** (`bit [24]`): Asymmetric Quantization Enable. If `1`, weights use a non-zero zero-point (vs. symmetric quantization).
 * **detect_zeros** (`bit [28]`, H17+ only): If `1`, the engine skips MAC cycles for zero-valued weights at runtime. Unassigned padding on H16.
 
-#### B. MacCfg Register (NE Block + 1)
-Determines what mathematical operation the core execution units perform:
+#### B. MacCfg Register (NE Block + 1, H16–H18 layout)
+Determines what mathematical operation the core execution units perform (`ane_hwx_regs.h` also defines an H19 layout not yet decoded by the parsers):
 * **op** (`bits [2:0]`): Core Operation
   * `0`: Conv
   * `1`: EWSqr (ElementWise Square)
@@ -586,13 +566,15 @@ const char* ZinRCASLayer::OpCodeKindToString(uint32_t op_code) {
 
 The Planar Engine handles elementwise math (addition, multiplication) and pooling.
 
-#### PE_Config Register (PE Block + 0)
+#### PE_Config Register (PE Block + 0 — H16 layout)
+The bit-field breakdown below describes **H16 (`ane_pe_h16_t`) only**. **H17–H19 (`ane_pe_h17_t`)** uses a different layout and `op` table — summarized right after this section.
+
 * **pool** (`bits [1:0]`): Pooling Operation Mode
   * `0`: None
   * `1`: Average Pooling
   * `2`: Max Pooling
   * `3`: Min Pooling
-* **op** (`bits [4:2]`): Elementwise Math Operator
+* **op** (`bits [4:2]`): Elementwise Math Operator (H16)
   * `0`: Add (e.g. residual connections)
   * `1`: Multiply
   * `2`: Maximum
@@ -641,8 +623,19 @@ The Planar Engine handles elementwise math (addition, multiplication) and poolin
   actual `PE Config` print statements, unlike `cond`'s now-wired-up
   `get_pe_condition_name_v17`) — left unconfirmed and unwired pending
   a real example that exercises it.
-* **src1** (`bits [17:16]`): First input source selector (`0` = Primary, `1` = Texture cache).
+* **src1** (`bit [16]`): First input source selector (`0` = Primary, `1` = Texture cache; bit 17 is padding in `ane_pe_h16_t`).
 * **src2** (`bits [19:18]`): Second input source selector (`0` = Primary, `1` = Texture, `2` = L2 source, `3` = Register).
+
+#### PE_Config Register (PE Block + 0 — H17–H19 layout, `ane_pe_h17_t`)
+* **pool_mode** (`bits [1:0]`): Same as H16 (`0`: None, `1`: Avg, `2`: Max, `3`: Min).
+* **op** (`bits [4:2]`): `0`: None, `1`: Add, `2`: Mul, `3`: Min, `4`: Max (`pe_h17h18_op_names`).
+* **lut_en** (`bit [5]`): Lookup Table path enable.
+* **cond** (`bits [8:6]`): Conditional Logic Mask (`get_pe_condition_name_v17`).
+* **red_idx** (`bits [10:9]`), **red_keep** (`bit [11]`): Reduction index / keep flags.
+* **nl_mode** (`bits [14:12]`): Non-linear activation (widened to 3 bits on H17–H19).
+* **c_to_w** (`bit [15]`): Channel-to-width flag.
+* **src1_idx** (`bits [19:16]`), **src2_idx** (`bits [23:20]`): Input source index selectors.
+* **max_idx** (`bits [31:24]`): Maximum index bound.
 
 ---
 
@@ -1242,11 +1235,11 @@ This guide and code provide all details required to compile a fully working C-ba
 
 ## 10. Errata and Reading Notes (verified against real files)
 
-These points were found while writing an independent Haskell parser (`hwx_dump/hs`) and diffing it, byte for byte, against `hwx_parsing.m` on 70 sample `.hwx` files (H13-H19). Items marked **fixed above** have been corrected in place; the rest are places where the *reference implementation* and the *documentation* disagree, so a new parser should know which to follow.
+These points were found while writing an independent Haskell parser (`hwx_dump/hs`, on branch `exp/haskell` — not checked in on `main`) and diffing it, byte for byte, against `hwx_parsing.m` on 70 sample `.hwx` files (H13-H19). Items marked **fixed above** have been corrected in place; the rest are places where the *reference implementation* and the *documentation* disagree, so a new parser should know which to follow.
 
 | # | Topic | Finding |
 | :-- | :--- | :--- |
-| 1 | Task header size | H14/H15: 8 words, stream at word 8. H16+: 9 words, stream at word 9. There is no `dtid`. **Fixed above (section 3).** |
+| 1 | Task header size | H14/H15: 8 words, stream at word 8. H16+: 9 words, stream at word 9. There is no `dtid`. **Fixed in `ane_hwx_regs.h`, all 3 parsers, `literate/td_header.lit.md`, and section 3.** |
 | 2 | Register-file size | 0x20000 words, not 8192; H13 needs it. **Fixed above (section 5).** |
 | 3 | Block base addresses | H14 uses the old window; H15 uses the `0x4100...` window. **Fixed above (section 5).** |
 | 4 | H13 format | Header + register stream, chained by `next_pointer`; not fixed offsets. **Fixed above (section 8).** |
@@ -1269,6 +1262,6 @@ Besides `LC_SEGMENT_64` and `LC_SYMTAB`, the files contain:
 * **`LC_NOTE` (`0x31`)**: 16-byte owner string, 64-bit file offset, 64-bit size; the payload is often plain text (compiler options) or binary (`rt.version`).
 * **`LC_THREAD`/`LC_UNIXTHREAD`**: `(flavor, count, count x u32)` records.
 
-### Reference implementation in Haskell
+### Reference implementation in Haskell (`exp/haskell` branch)
 
-`hwx_dump/hs` is a from-scratch Haskell port of `hwx_parsing`: pure decoding and rendering (`Hwx.*`), with all I/O confined to `Main`. Build with `make -C hwx_dump/hs`; `hwx_dump/tools/check_parity_hs.sh` re-runs the byte-for-byte comparison against the Objective-C build.
+`hwx_dump/hs` (living on branch `exp/haskell`, not on `main`) is a from-scratch Haskell port of `hwx_parsing`: pure decoding and rendering (`Hwx.*`), with all I/O confined to `Main`. Build on that branch with `make -C hwx_dump/hs`; `hwx_dump/tools/check_parity_hs.sh` re-runs the byte-for-byte comparison against the Objective-C build.

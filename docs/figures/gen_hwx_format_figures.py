@@ -253,13 +253,14 @@ def gen_container_and_tasks():
     ax.text(0.62, 4.94, "Segments & Sections (mapped via LC_SEGMENT_64):",
             ha="left", va="center", fontsize=8.0, fontweight="bold", color=SLATE_DARK)
     segs = [
-        ("__PAGEZERO", "Guard / zero-page (fileoff 0)", GRAY_BG, "#9CA3AF", 0.36),
-        ("__DATA  (__bss)", "Runtime scratch & state buffers", SLATE_LIGHT, "#64748B", 0.38),
-        ("__RUNTIME / __INIT", "ANE runtime tables & init code", TEAL_LIGHT, TEAL, 0.38),
-        ("__MKERN_*  (H16+)", "Dynamic / swizzled expert pool (vmsz only)", PURPLE_LIGHT, PURPLE, 0.42),
-        ("__TEXT  (__text)", "ANE Task Descriptors & Instruction Stream", ORANGE_MED, ORANGE, 0.62),
-        ("__TEXT  (__const)", "Per-region constants / metadata", AMBER_LIGHT, AMBER, 0.40),
-        ("__KERN_*  (H13: __FVMLIB)", "Weights, biases, scales, LUTs", GREEN_LIGHT, GREEN, 0.56),
+        ("__PAGEZERO", "Guard / zero-page (fileoff 0)", GRAY_BG, "#9CA3AF", 0.34),
+        ("__DEBUG", "Debug / compiler info (Core ML)", SLATE_LIGHT, "#64748B", 0.34),
+        ("__FVMLIB", "Fixed VM / runtime data (H13–H16+)", TEAL_LIGHT, TEAL, 0.36),
+        ("__DATA / __RUNTIME / __INIT", "[AFM 3] BSS, runtime & init", SLATE_LIGHT, "#64748B", 0.36),
+        ("__MKERN_*", "[AFM 3] Swizzled expert pool (vmsz=0f)", PURPLE_LIGHT, PURPLE, 0.38),
+        ("__TEXT  (__text)", "ANE Task Descriptors & Bytecode", ORANGE_MED, ORANGE, 0.56),
+        ("__TEXT  (__const)", "Per-region constants / metadata", AMBER_LIGHT, AMBER, 0.36),
+        ("__KERN_*", "Model weights, biases, scales, LUTs", GREEN_LIGHT, GREEN, 0.48),
     ]
     sy = 4.65
     text_box_y = None
@@ -279,9 +280,9 @@ def gen_container_and_tasks():
                 fontsize=6.9, color=GRAY_TEXT if fw_s == "normal" else ORANGE_TEXT)
         sy -= sh
 
-    ax.text(lx, 0.90, "Note: file sizes on M4 Pro / M6 AFM 3 are ~661 MiB / ~970 MiB\n"
-                     "(__MKERN_* has filesz=0; populated at runtime by IFPSwizzler).",
-            ha="center", va="center", fontsize=7.0, color=GRAY_TEXT, linespacing=1.35)
+    ax.text(lx, 0.88, "Core ML samples carry __PAGEZERO, __DEBUG, __FVMLIB, __TEXT, __KERN_*.\n"
+                     "[AFM 3] rows & ~661 / ~970 MiB sizes: see ANALYSIS_UAF_FM_GenerativeModels_binary_0.md.",
+            ha="center", va="center", fontsize=6.45, color=GRAY_TEXT, linespacing=1.36)
 
     # ---- Right panel: Zoom into __TEXT.__text ----
     rbox(ax, 10.85, 4.45, 8.75, 7.75, fc=SLATE_LIGHT, ec=SLATE_MED, lw=1.3, r=0.14, zorder=1)
@@ -519,7 +520,7 @@ def gen_instruction_stream():
             "One persistent state across tasks.\n"
             "Matches real ANE silicon: registers\n"
             "stay live until overwritten.\n"
-            "(Haskell port: --carry)",
+            "(persistent / carryover mode)",
             ha="center", va="center", fontsize=7.0, color=BLACK, linespacing=1.38)
 
     rbox(ax, 12.60, 1.32, 3.82, 1.30, fc=BLUE_LIGHT, ec=BLUE, lw=1.35, r=0.07)
@@ -528,9 +529,9 @@ def gen_instruction_stream():
     ax.text(12.60, 1.20,
             "Empty register file per task.\n"
             "Shows only what Task k itself writes.\n"
-            "Missing ChannelCfg defaults to:\n"
-            "INT8 (H14/H15)  ·  FP16 (H16+)",
-            ha="center", va="center", fontsize=7.0, color=BLACK, linespacing=1.36)
+            "Unwritten ChannelCfg reads as 0\n"
+            "(ref prints uint8; H14/H15 unverified)",
+            ha="center", va="center", fontsize=6.9, color=BLACK, linespacing=1.36)
 
     arrow(ax, 10.39, 2.50, 10.69, 2.78, color=AMBER, lw=1.4)
     arrow(ax, 10.39, 1.85, 10.69, 1.48, color=BLUE, lw=1.4)
@@ -563,65 +564,69 @@ def gen_hardware_blocks_and_map():
          fc=PURPLE_LIGHT, ec=PURPLE, lw=1.35, fs=7.2, fw="bold", tc=PURPLE, r=0.07, linespacing=1.25)
 
     # Subtle vertical control ticks down
-    for xx in [4.1, 6.9, 9.7]:
-        arrow(ax, xx, 7.94, xx, 7.55, color=ORANGE, lw=1.0, ls=(0, (3, 2)))
-    arrow(ax, 12.40, 7.94, 12.40, 7.36, color=PURPLE, lw=1.0, ls=(0, (3, 2)))
+    for xx in [4.05, 6.95, 9.75]:
+        arrow(ax, xx, 7.94, xx, 7.56, color=ORANGE, lw=1.0, ls=(0, (3, 2)))
+    arrow(ax, 12.40, 7.94, 12.40, 7.22, color=PURPLE, lw=1.0, ls=(0, (3, 2)))
 
-    # Main dataflow row
+    # Main dataflow row (zero crossing: KernelDMA runs straight across top directly into NE;
+    # TileDMA Src feeds L2 Cache below, which feeds NE and PE)
     # DRAM left
-    rbox(ax, 1.48, 6.50, 1.42, 2.05,
+    rbox(ax, 1.48, 6.46, 1.42, 2.08,
          "DRAM\n(System\nMemory)\n\nActivations\n& Weights",
          fc=GRAY_BOX, ec="#4B5563", lw=1.4, fs=7.9, fw="bold", tc=BLACK, r=0.08, linespacing=1.28)
 
-    # TileDMA Src
-    rbox(ax, 4.05, 7.05, 2.38, 1.00,
-         "TileDMA Source\n0x4D00  (81 regs)\nSrc1 / Src2 DRAM → L2",
-         fc=BLUE_LIGHT, ec=BLUE, lw=1.4, fs=7.6, fw="bold", tc=SLATE_DARK, r=0.07, linespacing=1.28)
-
-    # KernelDMA Src
-    rbox(ax, 4.05, 5.80, 2.38, 1.00,
-         "KernelDMA Source\n0x5500  (72 regs)\nWeights, Bias, Palette, LUT",
+    # KernelDMA Src (top row -> straight horizontal arrow into NE)
+    rbox(ax, 4.05, 7.06, 2.38, 0.90,
+         "KernelDMA Source\n0x5500\nWeights, Bias, Palette, LUT",
          fc=GREEN_LIGHT, ec=GREEN, lw=1.4, fs=7.6, fw="bold", tc=SLATE_DARK, r=0.07, linespacing=1.28)
 
-    # L2 Cache
-    rbox(ax, 6.95, 6.50, 2.25, 2.05,
-         "L2 Cache\n0x4100  (41+ regs)\n\nSrc1 / Src2 / SrcIdx\nResult / Result2\nWrap & PEIndexCfg",
-         fc=TEAL_LIGHT, ec=TEAL, lw=1.6, fs=7.6, fw="bold", tc=SLATE_DARK, r=0.08, linespacing=1.28)
+    # TileDMA Src (bottom row -> L2 Cache)
+    rbox(ax, 4.05, 5.84, 2.38, 0.90,
+         "TileDMA Source\n0x4D00\nSrc1 / Src2 DRAM → L2",
+         fc=BLUE_LIGHT, ec=BLUE, lw=1.4, fs=7.6, fw="bold", tc=SLATE_DARK, r=0.07, linespacing=1.28)
+
+    # L2 Cache (sits cleanly below the KernelDMA -> NE line)
+    rbox(ax, 6.95, 5.84, 2.25, 1.12,
+         "L2 Cache  (0x4100)\nSrc1 / Src2 / SrcIdx\nResult / Result2 · Wrap",
+         fc=TEAL_LIGHT, ec=TEAL, lw=1.6, fs=7.45, fw="bold", tc=SLATE_DARK, r=0.08, linespacing=1.28)
 
     # NE Core
-    rbox(ax, 9.75, 7.05, 2.25, 1.00,
-         "Neural Engine (NE)\n0x4900  (13 regs)\nMAC · Conv · RCAS · ReLU",
+    rbox(ax, 9.75, 7.00, 2.25, 0.96,
+         "Neural Engine (NE)\n0x4900\nMAC · Conv · RCAS · ReLU",
          fc=ORANGE_MED, ec=ORANGE, lw=1.55, fs=7.5, fw="bold", tc=BLACK, r=0.07, linespacing=1.28)
 
     # PE
-    rbox(ax, 9.75, 5.80, 2.25, 1.00,
-         "Planar Engine (PE)\n0x4500  (16 regs)\nPool · EW Ops · LUT · Cond",
+    rbox(ax, 9.75, 5.80, 2.25, 0.94,
+         "Planar Engine (PE)\n0x4500\nPool · EW Ops · LUT · Cond",
          fc=AMBER_LIGHT, ec=AMBER, lw=1.4, fs=7.5, fw="bold", tc=BLACK, r=0.07, linespacing=1.28)
 
     # TileDMA Dst
-    rbox(ax, 12.20, 6.50, 1.98, 1.32,
-         "TileDMA Dest\n0x5100  (21 regs)\n\nL2 → DRAM\nStrides & Comp",
+    rbox(ax, 12.20, 6.46, 1.98, 1.32,
+         "TileDMA Dest\n0x5100\n\nL2 → DRAM\nStrides & Comp",
          fc=BLUE_LIGHT, ec=BLUE, lw=1.4, fs=7.4, fw="bold", tc=SLATE_DARK, r=0.07, linespacing=1.26)
 
     # DRAM right
-    rbox(ax, 14.12, 6.50, 1.15, 1.80,
+    rbox(ax, 14.12, 6.46, 1.15, 1.80,
          "DRAM\n\nOutput\nTensors",
          fc=GRAY_BOX, ec="#4B5563", lw=1.4, fs=7.8, fw="bold", tc=BLACK, r=0.08, linespacing=1.28)
 
-    # Arrows
-    arrow(ax, 2.19, 7.05, 2.86, 7.05, color=BLUE, lw=1.6)
-    arrow(ax, 2.19, 5.80, 2.86, 5.80, color=GREEN, lw=1.6)
-    arrow(ax, 5.24, 7.05, 5.82, 7.05, color=BLUE, lw=1.6)
-    arrow(ax, 5.24, 5.80, 8.62, 5.80, color=GREEN, lw=1.2, ls=(0, (3, 2)))
-    arrow(ax, 5.24, 6.05, 5.82, 6.20, color=GREEN, lw=1.3)
-    arrow(ax, 8.08, 7.05, 8.62, 7.05, color=TEAL, lw=1.6)
-    arrow(ax, 8.08, 6.05, 8.62, 6.05, color=TEAL, lw=1.6)
+    # Arrows (zero crossings!)
+    arrow(ax, 2.19, 7.06, 2.86, 7.06, color=GREEN, lw=1.6)      # DRAM -> KernelDMA
+    arrow(ax, 2.19, 5.84, 2.86, 5.84, color=BLUE, lw=1.6)       # DRAM -> TileDMA Src
+    arrow(ax, 5.24, 7.06, 8.62, 7.06, color=GREEN, lw=1.65)     # KernelDMA -> NE (direct!)
+    ax.text(6.95, 7.18, "weights / bias / LUTs", ha="center", va="bottom",
+            fontsize=6.6, color=GREEN, fontweight="bold")
+    arrow(ax, 5.24, 5.84, 5.82, 5.84, color=BLUE, lw=1.6)       # TileDMA Src -> L2
+    # L2 -> NE (elbow up inside open gap between x=8.08 and x=8.62)
+    ax.plot([8.08, 8.35, 8.35], [6.12, 6.12, 6.80], color=TEAL, lw=1.6, zorder=4)
+    arrow(ax, 8.35, 6.80, 8.62, 6.80, color=TEAL, lw=1.6)
+    arrow(ax, 8.08, 5.80, 8.62, 5.80, color=TEAL, lw=1.6)       # L2 -> PE
     # NE <-> PE vertical link
-    arrow(ax, 9.75, 6.55, 9.75, 6.30, color=SLATE_DARK, lw=1.3, style="<|-|>")
+    arrow(ax, 9.75, 6.52, 9.75, 6.27, color=SLATE_DARK, lw=1.3, style="<|-|>")
     # NE/PE -> TileDMA Dst
-    arrow(ax, 10.88, 7.05, 11.21, 6.82, color=ORANGE, lw=1.5)
-    arrow(ax, 10.88, 5.80, 11.21, 6.18, color=AMBER, lw=1.5)
-    arrow(ax, 13.19, 6.50, 13.54, 6.50, color=BLUE, lw=1.6)
+    arrow(ax, 10.88, 7.00, 11.21, 6.76, color=ORANGE, lw=1.5)
+    arrow(ax, 10.88, 5.80, 11.21, 6.14, color=AMBER, lw=1.5)
+    arrow(ax, 13.19, 6.46, 13.54, 6.46, color=BLUE, lw=1.6)     # TileDMA Dst -> DRAM
 
     # L2 write-back note
     ax.text(7.7, 5.22,
@@ -696,36 +701,47 @@ def gen_hardware_blocks_and_map():
 # FIGURE 4: H16+ Key Control Register Bit-Field Cheat Sheet (§6)
 # =============================================================================
 def gen_h16_control_registers():
-    fig, ax = new_canvas(15.6, 11.4)
+    fig, ax = new_canvas(15.6, 13.2)
     title_block(
-        ax, 7.8, 10.95,
-        "H16+ Key Control Register Bit-Field Cheat Sheet",
-        "§6  ·  Exact 32-bit layouts for the five registers most commonly confused when decoding ANE tasks (MSB bit 31 left → LSB bit 0 right)"
+        ax, 7.8, 12.75,
+        "H16–H19 Key Control Register Bit-Field Cheat Sheet",
+        "§6  ·  Exact 32-bit layouts for the key control registers (MSB bit 31 left → LSB bit 0 right; PE_Config shown separately for H16 vs. H17–H19)"
     )
 
     rx, rw, rh = 3.05, 11.95, 0.48
 
     def reg_section(y_bar, name, addr_note, color, fields, caption=""):
         ax.text(0.55, y_bar + rh / 2 + 0.08, name, ha="left", va="center",
-                fontsize=9.3, fontweight="bold", color=color)
+                fontsize=9.2, fontweight="bold", color=color)
         ax.text(0.55, y_bar + rh / 2 - 0.16, addr_note, ha="left", va="center",
-                fontsize=7.0, color=GRAY_TEXT, family=MONO)
+                fontsize=6.9, color=GRAY_TEXT, family=MONO)
         draw_bit_ruler(ax, rx, y_bar, rw, rh, fields, show_indices=True)
         if caption:
             ax.text(rx, y_bar - 0.68, caption, ha="left", va="center",
                     fontsize=6.8, color=GRAY_TEXT)
 
-    # Subtle alternating section backdrops
-    for yy, hh in [(8.75, 1.42), (6.80, 1.62), (4.88, 1.60), (2.94, 1.62), (1.02, 1.60)]:
+    # Subtle alternating section backdrops (6 rows)
+    for yy, hh in [
+        (10.65, 1.44),  # ConvCfg
+        (8.72, 1.62),   # Common.MacCfg
+        (6.80, 1.60),   # NE.KernelCfg
+        (4.86, 1.62),   # NE.MacCfg
+        (2.94, 1.60),   # PE_Config H16
+        (1.02, 1.60),   # PE_Config H17-H19
+    ]:
         rbox(ax, 7.8, yy + hh / 2, 14.9, hh, fc=SLATE_LIGHT, ec=SLATE_MED, lw=0.95, r=0.09, zorder=0)
 
-    # 1. Common.ConvCfg (0x0028)
+    # 1. Common.ConvCfg (0x0028) — includes ox/oy at [29:28]/[31:30]
     reg_section(
-        9.18,
+        11.08,
         "Common.ConvCfg",
         "byte 0x0028 (H14/15: 0x0020)",
         ORANGE_TEXT,
         [
+            {"hi": 31, "lo": 30, "label": "oy", "fc": PURPLE_LIGHT, "ec": PURPLE, "fs": 6.4,
+             "pos": "below", "tier": 0, "x_shift": -0.08, "ha": "right", "sub": "(Oy-1)"},
+            {"hi": 29, "lo": 28, "label": "ox", "fc": PURPLE_LIGHT, "ec": PURPLE, "fs": 6.4,
+             "pos": "below", "tier": 0, "x_shift": 0.08, "ha": "left", "sub": "(Ox-1)"},
             {"hi": 26, "lo": 22, "label": "PadY", "sub": "0–31", "fc": AMBER_LIGHT, "ec": AMBER, "fs": 7.1},
             {"hi": 21, "lo": 17, "label": "PadX", "sub": "0–31", "fc": AMBER_LIGHT, "ec": AMBER, "fs": 7.1},
             {"hi": 16, "lo": 15, "label": "StrY", "fc": TEAL_LIGHT, "ec": TEAL, "fs": 6.4,
@@ -739,7 +755,7 @@ def gen_h16_control_registers():
 
     # 2. Common.MacCfg (0x003C)
     reg_section(
-        7.35,
+        9.27,
         "Common.MacCfg",
         "word 15 / byte 0x003C",
         ORANGE_TEXT,
@@ -762,7 +778,7 @@ def gen_h16_control_registers():
 
     # 3. NE.KernelCfg (0x4900)
     reg_section(
-        5.42,
+        7.34,
         "NE.KernelCfg",
         "NE + 0  /  byte 0x4900",
         GREEN,
@@ -784,11 +800,11 @@ def gen_h16_control_registers():
         ],
     )
 
-    # 4. NE.MacCfg (0x4904)
+    # 4. NE.MacCfg (0x4904, H16–H18 layout)
     reg_section(
-        3.50,
-        "NE.MacCfg",
-        "NE + 1  /  byte 0x4904",
+        5.42,
+        "NE.MacCfg (H16–H18)",
+        "NE + 1 / 0x4904 (H19 differs)",
         GREEN,
         [
             {"hi": 26, "lo": 26, "label": "double_int8_en", "sub": "(req for U8)", "fc": RED_LIGHT, "ec": RED,
@@ -812,23 +828,58 @@ def gen_h16_control_registers():
             {"hi": 2, "lo": 0, "label": "op", "sub": "0..5", "fc": GREEN_MED, "ec": GREEN, "fs": 6.5},
         ],
     )
-    ax.text(rx, 3.50 - 0.56, "NE.MacCfg.op:  0=Conv · 1=EWSqr · 2=EWMul · 3=Pool · 4=Bypass · 5=RCAS",
-            ha="left", va="center", fontsize=6.6, color=GREEN, fontweight="bold", family=MONO)
+    ax.text(rx, 5.42 - 0.56,
+            "NE.MacCfg.op:  0=Conv · 1=EWSqr · 2=EWMul · 3=Pool · 4=Bypass · 5=RCAS",
+            ha="left", va="center", fontsize=6.45, color=GREEN, fontweight="bold", family=MONO)
 
-    # 5. PE.PE_Config (0x4500)
+    # 5. PE.PE_Config (H16 only)
     reg_section(
-        1.56,
-        "PE.PE_Config",
+        3.48,
+        "PE.PE_Config (H16)",
         "PE + 0  /  byte 0x4500",
         AMBER,
         [
             {"hi": 19, "lo": 18, "label": "src2", "sub": "(0..3)", "fc": PURPLE_LIGHT, "ec": PURPLE,
              "pos": "above", "tier": 0, "x_shift": -0.35, "fs": 6.4},
-            {"hi": 17, "lo": 16, "label": "src1", "sub": "(0:Pri 1:Tex)", "fc": PURPLE_LIGHT, "ec": PURPLE,
-             "pos": "below", "tier": 0, "x_shift": -0.2, "fs": 6.4},
-            {"hi": 13, "lo": 12, "label": "nl", "sub": "(never seen ≠ 0!)", "fc": GRAY_BOX, "ec": "#6B7280",
+            {"hi": 16, "lo": 16, "label": "src1", "sub": "(0:Pri 1:Tex)", "fc": PURPLE_LIGHT, "ec": PURPLE,
+             "pos": "below", "tier": 0, "x_shift": -0.1, "fs": 6.4},
+            {"hi": 13, "lo": 12, "label": "nl", "sub": "(never seen ≠ 0)", "fc": GRAY_BOX, "ec": "#6B7280",
              "pos": "above", "tier": 0, "x_shift": 0.15, "ls": "--", "fs": 6.3},
-            {"hi": 8, "lo": 6, "label": "cond", "fc": GREEN_MED, "ec": GREEN, "fs": 6.7},
+            {"hi": 11, "lo": 11, "label": "red_keep", "fc": TEAL_LIGHT, "ec": TEAL,
+             "pos": "above", "tier": 1, "x_shift": 0.25, "ha": "center", "fs": 6.1},
+            {"hi": 10, "lo": 9, "label": "red_idx", "fc": TEAL_LIGHT, "ec": TEAL,
+             "pos": "below", "tier": 0, "x_shift": -0.08, "ha": "right", "fs": 6.1},
+            {"hi": 8, "lo": 6, "label": "cond", "fc": GREEN_MED, "ec": GREEN, "fs": 6.6},
+            {"hi": 5, "lo": 5, "label": "lut_en", "fc": TEAL_LIGHT, "ec": TEAL,
+             "pos": "above", "tier": 0, "x_shift": 0.15, "fs": 6.3},
+            {"hi": 4, "lo": 2, "label": "op", "sub": "0..4", "fc": BLUE_LIGHT, "ec": BLUE, "fs": 6.5},
+            {"hi": 1, "lo": 0, "label": "pool", "sub": "(0:No 1:Avg 2:Max 3:Min)", "fc": AMBER_MED, "ec": AMBER,
+             "pos": "below", "tier": 0, "x_shift": 0.0, "ha": "right", "fs": 6.3},
+        ],
+    )
+    ax.text(rx, 3.48 - 0.56,
+            "H16 op: 0=Add · 1=Mul · 2=Max · 3=Min · 4=SumSq     "
+            "PE.cond (verified H16): 0=None · 1=Lt · 2=Gt · 3=Ne · 4=Eq · 5=Le · 6=Ge · 7=Abs",
+            ha="left", va="center", fontsize=6.45, color=SLATE_DARK, family=MONO)
+
+    # 6. PE.PE_Config (H17–H19)
+    reg_section(
+        1.56,
+        "PE.PE_Config (H17–H19)",
+        "PE + 0  /  byte 0x4500",
+        TEAL,
+        [
+            {"hi": 31, "lo": 24, "label": "max_idx", "sub": "(8b)", "fc": PURPLE_LIGHT, "ec": PURPLE, "fs": 6.8},
+            {"hi": 23, "lo": 20, "label": "src2_idx", "fc": BLUE_LIGHT, "ec": BLUE, "fs": 6.3},
+            {"hi": 19, "lo": 16, "label": "src1_idx", "fc": BLUE_LIGHT, "ec": BLUE, "fs": 6.3},
+            {"hi": 15, "lo": 15, "label": "c_to_w", "fc": AMBER_LIGHT, "ec": AMBER,
+             "pos": "above", "tier": 0, "x_shift": -0.25, "fs": 6.3},
+            {"hi": 14, "lo": 12, "label": "nl", "fc": GRAY_BOX, "ec": "#6B7280", "ls": "--", "fs": 6.4},
+            {"hi": 11, "lo": 11, "label": "red_keep", "fc": TEAL_LIGHT, "ec": TEAL,
+             "pos": "above", "tier": 0, "x_shift": 0.0, "ha": "center", "fs": 6.1},
+            {"hi": 10, "lo": 9, "label": "red_idx", "fc": TEAL_LIGHT, "ec": TEAL,
+             "pos": "below", "tier": 0, "x_shift": -0.08, "ha": "right", "fs": 6.1},
+            {"hi": 8, "lo": 6, "label": "cond", "fc": GREEN_MED, "ec": GREEN, "fs": 6.6},
             {"hi": 5, "lo": 5, "label": "lut_en", "fc": TEAL_LIGHT, "ec": TEAL,
              "pos": "above", "tier": 0, "x_shift": 0.15, "fs": 6.3},
             {"hi": 4, "lo": 2, "label": "op", "sub": "0..4", "fc": BLUE_LIGHT, "ec": BLUE, "fs": 6.5},
@@ -837,16 +888,15 @@ def gen_h16_control_registers():
         ],
     )
     ax.text(rx, 1.56 - 0.56,
-            "PE.cond (verified on H16): 0=None · 1=Lt · 2=Gt · 3=Ne · 4=Eq · 5=Le · 6=Ge · 7=Abs     "
-            "PE.op: 0=Add · 1=Mul · 2=Max · 3=Min · 4=SumSq",
-            ha="left", va="center", fontsize=6.5, color=SLATE_DARK, family=MONO)
+            "H17–H19 op (differs from H16!): 0=None · 1=Add · 2=Mul · 3=Min · 4=Max     "
+            "nl_mode widens to 3 bits [14:12]; src1/2 become 4-bit indices",
+            ha="left", va="center", fontsize=6.45, color=TEAL, fontweight="bold", family=MONO)
 
     # Bottom clarification box (2 wrapped lines)
     rbox(ax, 7.8, 0.44, 14.9, 0.68,
-         "Commonly confused pairs:   • Common.MacCfg (0x003C, task-level control) ≠ NE.MacCfg (0x4904, MAC/ALU control).\n"
-         "• Conv ReLU / Clamp lives in NE.MacCfg.nl_mode_ne (0x4904), and fused EW+ReLU lives in Common.MacCfg.task_type — "
-         "PE.PE_Config.nl has never been observed non-zero in real .hwx captures.",
-         fc=ORANGE_LIGHT, ec=ORANGE, lw=1.25, fs=7.0, tc=ORANGE_TEXT, r=0.07, linespacing=1.42)
+         "Commonly confused pairs:   • Common.MacCfg (0x003C, task-level control) ≠ NE.MacCfg (0x4904, MAC/ALU control).   • PE_Config H16 ≠ H17–H19 (both layout and op table differ).\n"
+         "• Conv ReLU / Clamp lives in NE.MacCfg.nl_mode_ne (0x4904), and fused EW+ReLU lives in Common.MacCfg.task_type — PE.PE_Config.nl has never been observed non-zero in real .hwx captures.",
+         fc=ORANGE_LIGHT, ec=ORANGE, lw=1.25, fs=6.9, tc=ORANGE_TEXT, r=0.07, linespacing=1.42)
 
     save_fig(fig, "hwx_h16_control_registers")
 

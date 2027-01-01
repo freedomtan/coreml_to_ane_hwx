@@ -103,7 +103,7 @@ Inside each generated HWX task descriptor, RCAS execution is commanded by the Ne
 | **`KeyMask`** | `[7:0]` | `uint8` | 8-bit set: bit *i* is set for each index *i* (0–7) in the RCAS layer's key set. |
 | **`CmpBit`** | `[10:8]` | `uint3` | Comparison bit index. Dictates the distance/stride ($2^{\text{CmpBit}}$) between elements being compared. Must satisfy `cmp_bit <= effective_ocgsize`. |
 | **`Axis`** | `[13:12]` | `uint2` | Comparison dimension: `0` = H, `1` = D, `2` = C, `3` = N (`SetRcasSenseAxis`; W is rejected). |
-| **`SenseBit`** | `[19:16]` | `uint4` | Bitonic stage selector. The sort direction is not here: it is `MacCfg` bit 19 (`1` = ascending). |
+| **`SenseBit`** | `[19:16]` | `uint4` | Bitonic stage selector. The sort direction is not here: it is `MacCfg` bit 19 (`1` = ascending). Descending `argsort` keeps the bit set and negates the input first (Planar Engine scale `-1.0`). |
 | **`Mode`** | `[20]` | `uint1` | `0` = `CompareAndSwap`, `1` = `MinMax` (from `SetRcasMode`). |
 
 ---

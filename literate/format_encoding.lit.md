@@ -20,16 +20,17 @@ and real `.hwx` + MIL cross-checks (full evidence trail in
 | 0   | UINT8   |
 | 1   | INT8    |
 | 2   | FLOAT16 |
-| 3   | E4M3 (KernelCfg only, H18+) |
-| 4   | INT4 (KernelCfg only) / E4M3 (ChannelCfg, legacy 2-bit alias) |
-| 5   | E2M1 (KernelCfg only) |
+| 3   | E4M3 (`NE.KernelCfg` only, H18+) |
+| 4   | E4M3 (`ChannelCfg`, H18+ 3-bit field; verified on H18 FP8 conv) / INT4 (`NE.KernelCfg` only, forward-compat) |
+| 5   | E2M1 (`NE.KernelCfg` only, forward-compat) |
 
-`ch_fmt` (ChannelCfg, activation dtype) and `kernel_fmt` (NE.KernelCfg,
-weight dtype) share raw values 0-2, but only `kernel_fmt` widened to
-a 3-bit field using values 3-5; `ch_fmt` still reuses value 4 as its
-own separate "E4M3" alias in a 2-bit-adjacent encoding (see the doc
-table below and the Winograd guide for why these aren't the same
-field despite overlapping raw values).
+`ch_fmt` (`ChannelCfg`, activation dtype) and `kernel_fmt` (`NE.KernelCfg`,
+weight dtype) share raw values 0–2, but diverge for E4M3: on **H18+**,
+`ch_fmt` widened to **3-bit fields** (`infmt [2:0]`, `src2infmt [5:3]`,
+`outfmt [8:6]`) where **`4 = E4M3`** (`3` is unused), while `kernel_fmt`
+remains a **2-bit field** (`[1:0]`) on H16–H19 where **`3 = E4M3`** (both
+confirmed empirically on `pytorch_fp8_conv.mlmodelc/model.hwx`). Values
+`4 = INT4` and `5 = E2M1` are `NE.KernelCfg`-only forward-compatible entries.
 
 ## ChannelCfg (`get_ch_fmt_name`) — shared by .m, .py, .js
 
@@ -137,7 +138,6 @@ uses in its "Data Format Encoding" section.
   * `0x0` (0): UINT8 - 8-bit unsigned integer
   * `0x1` (1): INT8 - 8-bit signed integer (quantized)
   * `0x2` (2): FLOAT16 - 16-bit IEEE 754 half-precision float
-  * `0x3` (3): E4M3 (fp8) - H18+ only (3-bit field)
-  * `0x4` (4): INT4 - newest known future ISA version only
-  * `0x5` (5): E2M1 - newest known future ISA version only
+  * `0x3` (3): Reserved/Unknown (note: `NE.KernelCfg` uses `3` for E4M3, not `ChannelCfg`)
+  * `0x4` (4): E4M3 (fp8) - H18+ only (3-bit field; verified on H18 FP8 conv)
 ```

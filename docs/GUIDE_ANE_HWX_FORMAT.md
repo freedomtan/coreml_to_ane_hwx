@@ -369,7 +369,7 @@ Here is the exact name-to-index mapping for registers within their respective fu
 > [!IMPORTANT]
 > **The H16+ raw values below were corrected** after empirical verification against real compiled `.hwx` output cross-checked with known model weight/activation dtypes (see [GUIDE_ANE_WINOGRAD.md §4](GUIDE_ANE_WINOGRAD.md) for the full evidence trail: decompiling `GetHWKernelFormat`/`GetHWChannelFormat`, LLDB-tracing a real compile, and matching raw register values against a model's own MIL source). An earlier pass at this guide (and at `hwx_dump/hwx_parsing.m`/`.py`) had H16+'s raw 0/1 pair backwards. **H14/H15's own raw values below are unverified** — they were never independently re-checked the same way, and may or may not share the same convention.
 
-The ChannelCfg register encodes data types using 2-bit fields on H14-H17, widening to 3 bits at H18+ (to fit `E4M3`/`INT4`/`E2M1`, added at H18/v20 and the newest known future ISA version respectively — see the Winograd guide for where those values come from):
+The ChannelCfg register encodes data types using 2-bit fields on H14-H17, widening to 3 bits at H18+ (`infmt [2:0]`, `src2infmt [5:3]`, `outfmt [8:6]`) to fit `4 = E4M3` (note: `NE.KernelCfg` uses a separate table where `3 = E4M3` and `4/5` are forward-compat `INT4`/`E2M1` — see §6.1.A and the Winograd guide):
 
 * **H14/H15** (unverified raw mapping):
   * `0x0` (0): INT8 - 8-bit signed integer (quantized)
@@ -381,9 +381,8 @@ The ChannelCfg register encodes data types using 2-bit fields on H14-H17, wideni
   * `0x0` (0): UINT8 - 8-bit unsigned integer
   * `0x1` (1): INT8 - 8-bit signed integer (quantized)
   * `0x2` (2): FLOAT16 - 16-bit IEEE 754 half-precision float
-  * `0x3` (3): E4M3 (fp8) - H18+ only (3-bit field)
-  * `0x4` (4): INT4 - newest known future ISA version only
-  * `0x5` (5): E2M1 - newest known future ISA version only
+  * `0x3` (3): Reserved/Unknown (note: `NE.KernelCfg` uses `3` for E4M3, not `ChannelCfg`)
+  * `0x4` (4): E4M3 (fp8) - H18+ only (3-bit field; verified on H18 FP8 conv)
 <!-- LIT:END(ch_fmt_doc_table) -->
 
 **Important Behavior When `ChannelCfg` Is Omitted**: `ChannelCfg` is frequently absent from a task's instruction stream when it does not change from the previous task. On hardware, the register retains its carried value (or `0` if never written). Because the reference parsers (`hwx_parsing.m`/`.py`) start each task from a zeroed register file, their fallback differs by generation:
@@ -1253,7 +1252,7 @@ These points were found while writing an independent Haskell parser (`hwx_dump/h
 | 4 | H13 format | Header + register stream, chained by `next_pointer`; not fixed offsets. **Fixed above (section 8).** |
 | 5 | Section 9 sample code | Indexed a 8192-entry array by byte address (out-of-bounds write). **Fixed above.** |
 | 6 | Common `MacCfg` word | Word 15 (byte `0x3C`) on every H16-H19 generation. The reference's `print_pe_h16` has a dead branch that tests word 18 on H17+, but that function only runs on H16, so output is unaffected. |
-| 7 | `ChannelCfg` format names | The reference's `get_ch_fmt_name` (`.m`) maps raw `4` to `e4m3` and leaves `3` unnamed, whereas this guide, `hwx_parsing.py` and the kernel-format table put E4M3 at `3`. The Haskell port follows the guide (`3` = e4m3, `4` = int4, `5` = e2m1). The two tables only differ for raw values 3 and 4; the outputs were identical on every file tested. |
+| 7 | `ChannelCfg` format names | `ChannelCfg` (`4 = e4m3`) and `NE.KernelCfg` (`3 = e4m3`) genuinely use distinct raw codes for E4M3 — confirmed empirically on real H18 `pytorch_fp8_conv.mlmodelc/model.hwx`. `ch_fmt_doc_table`, `.m`, `.py`, `.js`, and `exp/haskell` (`Hwx/Arch.hs`) now all agree. **Fixed above (section 5).** |
 | 8 | `TileDMA Src` compression words | Per the register-name tables the layout is `Info, SizeLo, SizeHi, CropOffset` per source (words 30-33 and 34-37; section 6.4 is right). `hwx_parsing.m` reads them through C arrays (`compinfo[2]`, `compsize_lo[2]`, ...), which implicitly assumes *all* infos first, so its Src1 size/crop lines actually show other registers. The Haskell port follows the register names. Output was identical on every file tested, so no sample distinguishes the two readings; treat the register names as authoritative until one does. |
 | 9 | PE source-config bits (H17) | `ane_hwx_regs.h` comments say `relu`=1, `transpose`=3, `idx`=15:12, but the C bit-fields (which the reference actually uses) put them at 0, 1 and 13:10. The port follows the bit-fields. |
 | 10 | H17/H18 L2 stride words | The reference prints whole 32-bit words with a literal trailing `0`; H16 extracts the 17-bit field at `[20:4]`. Both are reproduced, because the output is what the existing tooling and golden files expect. |

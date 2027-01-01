@@ -251,9 +251,11 @@ Sparse instructions write to a subset of registers within a 16-register block, u
 
 ```
   [31]       Format Bit = 1 (Sparse)
-  [30:15]    Mask (16-bit select mask. 1 = write this register, 0 = skip)
+  [30:15]    Mask (16-bit select mask for the 16 registers AFTER the base: 1 = write, 0 = skip)
   [14:0]     Base Hardware Address (15-bit WORD index, multiply by 4 for byte address)
 ```
+
+The **base register is always written**: the first value after the header goes to `base`. Then, for each mask bit *k* (0 to 15, lowest first) that is set, the next value goes to `base + k + 1`. An instruction therefore consumes `1 + popcount(mask)` values.
 
 > **CRITICAL**: The hardware address field (bits [14:0]) is a **word-based index**, not a byte address. To convert to byte addresses (used in register documentation), multiply by 4. For example, hw_addr=0x0003 refers to byte address 0x000C.
 
@@ -966,7 +968,7 @@ The register stream occupies the bytes from `offset + 0x28` up to `next_pointer`
 
 ### Linked-List Traversal, Including Multi-Function Files
 
-A task chain ends when `next_pointer` is 0 or does not point forward. A file holding several functions (for example the 27-function `cnn_frame_enhancer` files) stores one chain per function at `0x100`-aligned offsets with gaps between them. After a chain ends, continue scanning at `((offset + 0x200 + 0xFF) & ~0xFF)` in `0x100` steps for a header whose `next_pointer` is greater than its own offset and no more than `0x1000` beyond it; that is the next chain head. Stop when no such header is found before the last `0x200` bytes of the section. A header whose `next_pointer`, `exe_cycles` and `log_events` are all zero is padding and ends the walk.
+A task chain ends when `next_pointer` is 0 or does not point forward. A file can hold several chains, at `0x100`-aligned offsets with gaps between them (for example 27 in the AFM 3 Core H13 model, one per function, and 2 to 16 in the H13 `cnn_frame_enhancer` files). After a chain ends, continue scanning at `((offset + 0x200 + 0xFF) & ~0xFF)` in `0x100` steps for a header whose `next_pointer` is greater than its own offset and no more than `0x1000` beyond it; that is the next chain head. Stop when no such header is found before the last `0x200` bytes of the section. A header whose `next_pointer`, `exe_cycles` and `log_events` are all zero is padding and ends the walk.
 
 ![H13 multi-function task linked-list traversal](figures/hwx_h13_linked_list.png)
 

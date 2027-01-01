@@ -42,9 +42,9 @@ Apple updates the ANE hardware with almost every new chip. The architecture vers
 | :--- | :--- | :--- | :--- | :--- |
 | **H11** | 1 | A12 Bionic | Fixed Register Structs | 5 |
 | **H12** | 3 | A13 Bionic | Fixed Register Structs | 6 |
-| **H13** | 4 | A14, M1 | Fixed Register Structs | 7 |
-| **H14** | 5 | A15 Bionic, M2 | Instruction Stream (dense only) | 11 |
-| **H15** | 6 | A16 Bionic, M3 | Instruction Stream (dense only) | 8 |
+| **H13** | 4 | A14, M1 | Instruction Stream (linked list, §8) | 7 |
+| **H14** | 5 | A15 Bionic, M2 | Instruction Stream (dense + sparse) | 11 |
+| **H15** | 6 | A16 Bionic, M3 | Instruction Stream (dense + sparse) | 8 |
 | **H16** | 7 | A17 Pro, M4 | Instruction Stream (dense + sparse) | 17 |
 | **H17** | 9 | A18, M5 | Instruction Stream (dense + sparse) | 19 |
 | **H18** | 10 | A19, A19 Pro | Instruction Stream (dense + sparse) | 20 |
@@ -355,13 +355,13 @@ Here is the exact name-to-index mapping for registers within their respective fu
   - `0x0020`: ConvCfg (kernel size, stride, padding)
   
 * **H16+ Key Registers** (byte addresses, separate width/height):
-  - `0x0000`: ChannelCfg (data format: InFmt [1:0], Src2InFmt [3:2], OutFmt [5:4])
-  - `0x0004`: InWidth (14 bits)
-  - `0x0008`: InHeight (14 bits)
-  - `0x000C`: InChannels (14 bits)
-  - `0x0014`: OutWidth (14 bits)
-  - `0x0018`: OutHeight (14 bits)
-  - `0x001C`: OutChannels (14 bits)
+  - `0x0000`: ChannelCfg (2-bit fields on H16–H17: `[1:0]`/`[3:2]`/`[5:4]`; 3-bit on H18+: `[2:0]`/`[5:3]`/`[8:6]`)
+  - `0x0004`: InWidth (17 bits on H16; 32 bits on H17+)
+  - `0x0008`: InHeight (17 bits on H16; 32 bits on H17+)
+  - `0x000C`: InChannels (17 bits on H16; 32 bits on H17+)
+  - `0x0014`: OutWidth (17 bits on H16; 32 bits on H17+)
+  - `0x0018`: OutHeight (17 bits on H16; 32 bits on H17+)
+  - `0x001C`: OutChannels (17 bits on H16; 32 bits on H17+)
   - `0x0028`: ConvCfg (kernel size, stride, padding)
 
 #### Data Format Encoding (ChannelCfg Register)
@@ -456,7 +456,7 @@ Common convolution patterns:
 #### 4. Neural Engine (NE) (H14 Base `0x0D00`, H15/H16+ Base `0x4900`)
 * **H13 (5 registers)**: `KernelCfg`, `MacCfg`, `MatrixVectorBias`, `AccBias`, `PostScale`
 * **H14 (5 registers)**: `KernelCfg`, `MacCfg`, `NEBias`, `NEPostScale`, `RoundModeCfg`
-* **H16+ (13 registers)**: `KernelCfg`, `MacCfg`, `MatrixVectorBias`, `NEBias`, `PostScale`, `RcasConfig`, `RoundModeCfg`, `SRSeed[0]` through `SRSeed[3]`, `QuantZeroPoint`
+* **H16+ (12 registers)**: `KernelCfg`, `MacCfg`, `MatrixVectorBias`, `NEBias`, `PostScale`, `RcasConfig`, `RoundModeCfg`, `SRSeed[0]` through `SRSeed[3]`, `QuantZeroPoint`
 
 #### 5-8. TileDMA Source, TileDMA Destination, KernelDMA Source, CacheDMA
 These four blocks' H16+ register names aren't enumerated here as plain name lists like the blocks above — they're larger (21-81 registers each) and every field each parser actually decodes is already given a full bit-level breakdown in §6.4-§6.7 below (word numbers, bit ranges, and value tables), which is more useful than a bare name list. See §6.4 (TileDMA Source), §6.5 (TileDMA Destination), §6.6 (KernelDMA Source), and §6.7 (CacheDMA).
@@ -519,7 +519,7 @@ Determines what mathematical operation the core execution units perform (`ane_hw
 * **arg_sel** (`bits [23:20]`): Argument/operand selector (exact semantics per-op; not independently decoded beyond the raw value in `hwx_parsing.py`).
 * **double_int8_en** (`bit [26]`, `DblInt8` in `hwx_parsing.py`'s output): Double-Int8 mode enable — packs two INT8 MACs per cycle. Required whenever `kfmt` is `UINT8` (see [GUIDE_ANE_WINOGRAD.md](GUIDE_ANE_WINOGRAD.md) for the full DoubleInt8/DoubleMacMode format-eligibility contract).
 
-**Note**: For H16+, this NE MacCfg activation field (at byte address `0x4904`) is the primary location for activation functions in convolution operations. The PE Config register (at `0x4500`) also has a `nl` field at bits [13:12] with the same encoding, used for element-wise operations.
+**Note**: For H16+, this NE MacCfg activation field (at byte address `0x4904`) is the primary location for activation functions in convolution operations. Although `PE_Config` (at `0x4500`) defines an `nl` field (`[13:12]` on H16, `[14:12]` on H17–H19), it has never been observed non-zero in practice; fused element-wise+ReLU uses `Common.MacCfg.task_type` instead (see §6.2).
 
 #### C. Common.MacCfg Register (Common Block, word offset 15 / byte `0x3C` on H16+)
 A **separate register from the NE.MacCfg above** despite the shared name — this one lives in the Common block (task-level control), not the NE block (math-unit control). Controls task classification and the two convolution fast-path modes:
@@ -552,19 +552,17 @@ const char* ZinRCASLayer::OpCodeKindToString(uint32_t op_code) {
 ```
 
 ##### Bitfield Layout & Control Semantics
-`RcasConfig` configures the comparator grid stride and swap direction for each bitonic sorting stage:
+`RcasConfig` configures the comparator grid stride and swap direction for each bitonic sorting stage (matching `ane_ne_h16_t.rcas_cfg` in `ane_hwx_regs.h`):
 * **key_mask** (`bits [7:0]`): Comparison channel bitmask (channels active in the comparison).
-* **sense_axis** (`bits [15:12]`): Target vector dimension (`VectorAxis` / W, H, C) along which comparison occurs.
-* **sense_bit** (`bits [19:16]`): Bitonic stage direction toggle bit (`0` = Ascending, `1` = Descending). Controls swap polarity.
-* **mode** (`bit [20]`): RCAS primitive operation:
-  * `1`: `CompareAndSwap` (Full bidirectional swap between lane pairs; used for full sorting like `argsort`).
-  * `2`: `MinMax` (Single-directional extremum pruning; used for Top-K ranking like `topk`).
-* **cmp_bit** (`bits [27:24]`): Comparison stride bit ($2^{\text{cmp\_bit}}$ distance between compared SIMD lane pairs in the bitonic network).
+* **cmp_bit** (`bits [10:8]`, 3 bits): Comparison stride bit ($2^{\text{cmp\_bit}}$ distance between compared SIMD lane pairs in the bitonic network).
+* **sense_axis** (`bits [13:12]`, 2 bits): Target vector dimension (`VectorAxis` / W, H, C) along which comparison occurs.
+* **sense_bit** (`bits [19:16]`, 4 bits): Bitonic stage direction toggle bit (`0` = Ascending, `1` = Descending). Controls swap polarity.
+* **mode** (`bit [20]`, 1-bit hardware selector): Distinguishes `CompareAndSwap` vs. `MinMax` (compiler enum values `1` / `2` above map onto this 1-bit hardware field).
 
 ##### Compiler Lowering Context
 * High-level MIL operations `argsort` and `topk` (and their fused variants with `gather`) lower through `ZinSortLayer` and `ZinTopKLayer`.
 * The compiler pass `ZinRCASDecompositionUtils::CreatePartialSortDecomposition` unrolls the sorting network into a multi-task pipeline of `ZinNERCASLayer` tasks.
-* **Architectural Requirement:** RCAS requires 4 or more Neural Engine cores (`hal_params.ne_supports_rcas = 1`), supported on Apple Silicon H14 (A15/M2), H15 (A16/M3), H16 (A17 Pro/M4), H17 (A18 Pro), and H18 (A19).
+* **Architectural Requirement:** RCAS requires 4 or more Neural Engine cores (`hal_params.ne_supports_rcas = 1`), supported on Apple Silicon H14 (A15/M2), H15 (A16/M3), H16 (A17 Pro/M4), H17 (A18 Pro), H18 (A19), and H18g/H19 (M6/A20 Pro).
 * **Single Extremum vs. RCAS:** `argmax` and `argmin` do **not** use RCAS; they use the Planar Engine reduction tree (`PE_Config.pool = 2/3`) combined with the NE output index selector (`ArgSel = 2`). See [ANE_RCAS_ARCHITECTURE_REPORT.md](ANE_RCAS_ARCHITECTURE_REPORT.md) for full details.
 
 ---
@@ -728,7 +726,7 @@ Six raw 32-bit words per source: `base_lo`/`base_hi` (a full 64-bit DRAM address
 Sparse/compression metadata: `src1_meta_addr_{lo,hi}` (16-17), `src2_meta_addr_{lo,hi}` (18-19), `src1_meta_cfg` (20, printed raw), `src1_meta_size` (22), `src2_meta_cfg` (23, printed raw), `src2_meta_size` (25). The `_unk1` words (21, 24) are undecoded.
 
 #### Fmt (Words 26-27, one per source)
-Reuses `get_hw_tensor_format_name_v17(mode, mem_fmt, trunc, shift)` (see §6.1.A):
+Reuses `get_hw_tensor_format_name_v17(mode, mem_fmt, trunc, shift)` (see `hwx_parsing.m`/`.py`):
 * **format_mode** (`bits [1:0]`) → the function's `mode` argument.
 * **trunc** (`bits [6:4]`) → `trunc`.
 * **shift** (`bits [11:8]`) → `shift`.
@@ -1124,6 +1122,21 @@ void print_dimensions(void) {
     printf("  Dimensions: W=%u, H=%u, C=%u\n", win, hin, cin);
 }
 
+static const char *arch_name(uint32_t subtype) {
+    switch (subtype) {
+        case 1:  return "H11";
+        case 3:  return "H12";
+        case 4:  return "H13";
+        case 5:  return "H14";
+        case 6:  return "H15";
+        case 7:  return "H16";
+        case 9:  return "H17";
+        case 10: return "H18";
+        case 11: return "H18g/H19";
+        default: return "Unknown";
+    }
+}
+
 int main(int argc, char **argv) {
     if (argc < 2) {
         printf("Usage: %s <path_to_model.hwx>\n", argv[0]);
@@ -1150,7 +1163,12 @@ int main(int argc, char **argv) {
         return 1;
     }
 
-    printf("Detected CPU Subtype: %u (H%u)\n", header.cpusubtype, 10 + header.cpusubtype);
+    printf("Detected CPU Subtype: %u (%s)\n", header.cpusubtype, arch_name(header.cpusubtype));
+    if (header.cpusubtype <= 4) {
+        printf("H13 and earlier use a linked list of register streams — see parse_h13_tasks() in section 8.\n");
+        fclose(file);
+        return 0;
+    }
 
     // Find __text section of __TEXT segment
     uint32_t text_offset = 0;
@@ -1201,7 +1219,14 @@ int main(int argc, char **argv) {
         return 1;
     }
 
-    uint32_t offset = 0;
+    if (text_size < 0x10) {
+        printf("__text section too small for 16-byte ANE section header.\n");
+        free(text_data);
+        fclose(file);
+        return 1;
+    }
+
+    uint32_t offset = 0x10; // Skip 16-byte ANE section header (section 3)
     int task_count = 0;
     int header_bytes = (header.cpusubtype >= 7) ? 36 : 32;
     int start_word = (header.cpusubtype >= 7) ? 9 : 8;

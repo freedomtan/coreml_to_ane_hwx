@@ -2109,6 +2109,17 @@ static NSData *g_hwx_file_data = nil;
 // 0 means unlimited (walk to the end of the __text section). Overridable via -m.
 static long g_max_tasks_safety = 200000;
 
+// Each bias/LUT config word is followed by its base address word.
+static void print_kdma_lut_bases(const hwx_state_t *state) {
+  static const char *const base_names[] = {"BiasBase", "PSBase", "PalBase",
+                                           "NLutBase"};
+  for (int i = 0; i < 4; i++) {
+    uint32_t w = H16_KERNELDMA_START / 4 + 57 + 4 * i;
+    if (state->valid[w])
+      printf("        %-9s: 0x%08x\n", base_names[i], state->values[w]);
+  }
+}
+
 void print_kerneldmasrc_h16(const hwx_state_t *state) {
   const ane_kerneldmasrc_h16_t *k =
       (const ane_kerneldmasrc_h16_t *)&state->values[H16_KERNELDMA_START / 4];
@@ -2153,9 +2164,14 @@ void print_kerneldmasrc_h16(const hwx_state_t *state) {
   if (state->valid[(H16_KERNELDMA_START + 0xf0) / 4])
     printf("        PSScale: En=%d Tag=%u\n", k->post_scale_cfg.en,
            k->post_scale_cfg.user_tag);
+  if (state->valid[(H16_KERNELDMA_START + 0x100) / 4]) {
+    uint32_t pal = state->values[(H16_KERNELDMA_START + 0x100) / 4];
+    printf("        Palette: En=%u Tag=%u\n", pal & 1, (pal >> 16) & 0xFF);
+  }
   if (state->valid[(H16_KERNELDMA_START + 0x110) / 4])
     printf("        NLut: En=%d Tag=%u\n", k->non_linear_cfg.en,
            k->non_linear_cfg.user_tag);
+  print_kdma_lut_bases(state);
 }
 
 void print_kerneldmasrc_h17(const hwx_state_t *state) {
@@ -2201,11 +2217,7 @@ void print_kerneldmasrc_h17(const hwx_state_t *state) {
   if (state->valid[(H16_KERNELDMA_START + 0x110) / 4])
     printf("        NLutCfg  : Hint=%u Tag=%u\n", k->nlut_dma_cfg.cache_hint,
            k->nlut_dma_cfg.user_tag);
-}
-
-void print_kerneldmasrc_h18(const hwx_state_t *state) {
-  printf("        --- KernelDMASrc (0x5500) [H18] ---\n");
-  print_kerneldmasrc_h17(state);
+  print_kdma_lut_bases(state);
 }
 
 void print_cachedma_h16(const hwx_state_t *state) {
@@ -2309,7 +2321,17 @@ static void print_data_set_ids(const hwx_state_t *state, uint32_t base,
 static void print_kerneldmasrc_h14(const hwx_state_t *state) {
   printf("        (H14: block at 0x1900, shown in the H16 layout)\n");
   REMAP(H14_KERNELDMA_START, H16_KERNELDMA_START, 128, print_kerneldmasrc_h16,
-        {0, 0, 2}, {2, 4, 52});
+        {0, 0, 2}, {2, 4, 52},
+        // bias, post-scale, palette and NLUT config words, then their bases
+        {54, 56, 1}, {55, 60, 1}, {56, 64, 1}, {57, 68, 1}, {66, 57, 1},
+        {67, 61, 1}, {68, 65, 1}, {69, 69, 1});
+}
+
+// H18/H19 have these four blocks six words apart, starting at word 57.
+void print_kerneldmasrc_h18(const hwx_state_t *state) {
+  printf("        --- KernelDMASrc (0x5500) [H18] ---\n");
+  REMAP(H16_KERNELDMA_START, H16_KERNELDMA_START, 128, print_kerneldmasrc_h17,
+        {0, 0, 56}, {57, 56, 2}, {63, 60, 2}, {69, 64, 2}, {75, 68, 2});
 }
 
 static void print_l2_h14(const hwx_state_t *state) {

@@ -738,7 +738,7 @@ Feeds tile data from DRAM into the Convolution/NE pipeline for up to two sources
 >
 > The Dst block has a third inserted word before the compressed size, which is at word 21 (H16: 18), with the crop offset at 23 (H16: 20). The words inserted at Src 4-5 and Dst 2 hold `DataSetId`.
 >
-> Setter offsets show no inserted registers in Common, L2 or PE, and only the one H19 NE word. In compiled files the KernelDMA enable and coefficient words are at the same positions on H17, H18 and H19; its bias and LUT words (from word 56) are still unverified: convolutions with a bias, palettized at 1-8 bits or pruned, never wrote them on H14 to H19, although `KernelCfg` showed the palette or sparse flag.
+> Setter offsets show no inserted registers in Common, L2 or PE, and only the one H19 NE word. In compiled files the KernelDMA enable and coefficient words are at the same positions on H17, H18 and H19; the bias and lookup-table words after them move on H18/H19 (see §6.6).
 >
 > These come from ANECompiler's `SetTileDma*` setters for each ISA. For the same conv model, H19 `0x00008313` and H16 `0x01003103` decode to the same values.
 
@@ -856,8 +856,18 @@ One config word per coefficient-DMA channel:
 #### CoeffBase[0..15] / CoeffSize[0..15] (Words 24-39, 40-55, `0x5560`-`0x55DC`)
 Per-channel base address (raw) and size (`& 0x3ffffff` on H16; H17/H18 print the raw word unmasked).
 
-#### Bias / PostScale / Palette / NonLinear configs (Words 56, 60, 64, 68)
-Each a small `{en, cache_hint, user_tag}` struct; H16 only decodes `en` (`bit [0]`) and `user_tag` (`bits [23:16]`, printed as `Tag`) for Bias/PostScale, and doesn't decode Palette at all. H17/H18 instead decode `cache_hint` (`bits [7:4]`, printed as `Hint`) for all four, plus `user_tag` for Palette/NonLinear only.
+#### Bias / PostScale / Palette / NonLinear configs and base addresses
+Each of the four has a small `{en, cache_hint, user_tag}` config word (`en` `bit [0]`, cache hint `bits [7:4]`, user tag `bits [23:16]`) and a base-address word with the address in `bits [31:6]` (64-byte aligned). H16 parsers print `en` and `Tag`; H17 and later print `Hint` (and `Tag` for Palette and NonLinear). Both print the base words raw.
+
+| ISA | Bias cfg / base | PostScale cfg / base | Palette cfg / base | NonLinear cfg / base |
+|---|---|---|---|---|
+| H14 (word in the `0x1900` block) | 54 / 66 | 55 / 67 | 56 / 68 | 57 / 69 |
+| H15, H16, H17 | 56 / 57 | 60 / 61 | 64 / 65 | 68 / 69 |
+| H18, H19 | 57 / 58 | 63 / 64 | 69 / 70 | 75 / 76 |
+
+The aligned bias setter also writes `2` into `MasterCfg` `bits [3:2]`, and the post-scale setter writes `2` into `bits [1:0]`.
+
+These positions come from ANECompiler's `SetAlignedKernel*` and `SetKernelDmaSrc*DmaCacheHint` setters; no compiled file here writes them, so they are untested against real data. The compiler only sets them for a kernel that carries "aligned kernel data", which in this build is filled in by `ZinKernelBuilder::BuildKernelFromLLIRData`. Its two callers are kernels with runtime-bound constant tensors and the HLO converter's `KLoad`; neither is the MIL path. That fits the compiled MIL models tried: convolutions with a bias, palettized or pruned never wrote these words.
 
 ---
 

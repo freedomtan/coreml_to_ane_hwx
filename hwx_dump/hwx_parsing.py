@@ -2019,6 +2019,14 @@ def print_tiledmadst_h16(state):
         pxoff = state.values[base + 20]
         print(f"        DstPixelOff: 0x{pxoff:08x} (CropY={pxoff>>16})")
 
+def print_kdma_lut_bases(state):
+    # Each bias/LUT config word is followed by its base address word.
+    base = H16_KERNELDMA_START // 4
+    for i, name in enumerate(("BiasBase", "PSBase", "PalBase", "NLutBase")):
+        w = base + 57 + 4 * i
+        if state.valid[w]:
+            print(f"        {name:<9}: 0x{state.values[w]:08x}")
+
 def print_kerneldmasrc_h16(state):
     if state.subtype == 9:
         print_kerneldmasrc_h17(state)
@@ -2080,11 +2088,16 @@ def print_kerneldmasrc_h16(state):
         tag = (val >> 16) & 0xFF
         print(f"        PSScale: En={en} Tag={tag}")
         
+    if state.valid[base + 64]:
+        val = state.values[base + 64]
+        print(f"        Palette: En={val & 1} Tag={(val >> 16) & 0xFF}")
+        
     if state.valid[base + 68]:
         val = state.values[base + 68]
         en = val & 1
         tag = (val >> 16) & 0xFF
         print(f"        NLut: En={en} Tag={tag}")
+    print_kdma_lut_bases(state)
 
 def print_kerneldmasrc_h17(state):
     base = H16_KERNELDMA_START // 4
@@ -2142,10 +2155,14 @@ def print_kerneldmasrc_h17(state):
         hint = (cfg >> 4) & 0xF
         tag = (cfg >> 16) & 0xFF
         print(f"        NLutCfg  : Hint={hint} Tag={tag}")
+    print_kdma_lut_bases(state)
 
 def print_kerneldmasrc_h18(state):
+    # H18/H19 have these four blocks six words apart, starting at word 57.
     print("        --- KernelDMASrc (0x5500) [H18] ---")
-    print_kerneldmasrc_h17(state)
+    print_remapped(state, H16_KERNELDMA_START, H16_KERNELDMA_START, 128,
+                   [(0, 0, 56), (57, 56, 2), (63, 60, 2), (69, 64, 2), (75, 68, 2)],
+                   print_kerneldmasrc_h17)
 
 def print_cachedma_h16(state):
     base = H16_CACHEDMA_START // 4
@@ -2260,7 +2277,11 @@ def print_data_set_ids(state, base, name, count):
 
 def print_kerneldmasrc_h14(state):
     print("        (H14: block at 0x1900, shown in the H16 layout)")
-    print_remapped(state, H14_KERNELDMA_START, H16_KERNELDMA_START, 128, [(0, 0, 2), (2, 4, 52)], print_kerneldmasrc_h16)
+    print_remapped(state, H14_KERNELDMA_START, H16_KERNELDMA_START, 128, [(0, 0, 2), (2, 4, 52),
+                    # bias, post-scale, palette and NLUT config words, then their bases
+                    (54, 56, 1), (55, 60, 1), (56, 64, 1), (57, 68, 1),
+                    (66, 57, 1), (67, 61, 1), (68, 65, 1), (69, 69, 1)],
+                   print_kerneldmasrc_h16)
 
 def print_l2_h14(state):
     print("        (H14: block at 0x0500, shown in the H16 layout)")

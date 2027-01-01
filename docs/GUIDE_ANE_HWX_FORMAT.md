@@ -234,6 +234,8 @@ void decode_h13_instructions(const uint32_t *words, int num_words, uint32_t *run
 ### H14+ Instruction Stream Formats
 For H14 and newer, there are two instruction encoding formats, determined by the most significant bit (**bit 31**):
 
+> Empirically verified on real Apple `.hwx` binaries: `cnn_frame_enhancer_192p.H14.espresso.hwx` (`subtype=5`) contains `7,085` dense + `10,274` sparse instructions across `2,663` tasks (`0` overruns), and `cnn_frame_enhancer_192p.H15.espresso.hwx` (`subtype=6`) contains `7,693` dense + `9,817` sparse instructions across `2,522` tasks (`0` overruns).
+
 #### 1. Dense Format (Bit 31 = 0)
 Dense instructions are used to write a contiguous range of registers.
 
@@ -394,9 +396,13 @@ The ChannelCfg register encodes data types using 2-bit fields on H14-H17, wideni
 // Reference-parser behavior (per-task zeroed state):
 if (arch >= H16 && !chcfg_valid) {
     infmt = src2infmt = outfmt = 2;  // FLOAT16
+} else if (arch >= H18) {
+    infmt     = chcfg & 0x7;         // 3-bit fields on H18+ (e.g., 4 = E4M3)
+    src2infmt = (chcfg >> 3) & 0x7;
+    outfmt    = (chcfg >> 6) & 0x7;
 } else {
     infmt     = chcfg & 0x3;         // 0 if unwritten on H14/H15 -> prints uint8
-    src2infmt = (chcfg >> 2) & 0x3;  // H16+ only
+    src2infmt = (chcfg >> 2) & 0x3;  // H16/H17 only
     outfmt    = (chcfg >> 4) & 0x3;
 }
 ```
@@ -557,12 +563,12 @@ const char* ZinRCASLayer::OpCodeKindToString(uint32_t op_code) {
 * **cmp_bit** (`bits [10:8]`, 3 bits): Comparison stride bit ($2^{\text{cmp\_bit}}$ distance between compared SIMD lane pairs in the bitonic network).
 * **sense_axis** (`bits [13:12]`, 2 bits): Target vector dimension (`VectorAxis` / W, H, C) along which comparison occurs.
 * **sense_bit** (`bits [19:16]`, 4 bits): Bitonic stage direction toggle bit (`0` = Ascending, `1` = Descending). Controls swap polarity.
-* **mode** (`bit [20]`, 1-bit hardware selector): Distinguishes `CompareAndSwap` vs. `MinMax` (compiler enum values `1` / `2` above map onto this 1-bit hardware field).
+* **mode** (`bit [20]`, 1-bit hardware flag): Decoded as a single bit by `ane_ne_h16_t.rcas_cfg` and `hwx_parsing.m` (`Mode=0/1`). While `ZinRCASLayer::OpCodeKind` defines IR values `1` (`CompareAndSwap`) and `2` (`MinMax`), the exact IR-to-hardware bit mapping has not been independently verified from `SetRcas*` disassembly or compiled RCAS `.hwx` output.
 
 ##### Compiler Lowering Context
 * High-level MIL operations `argsort` and `topk` (and their fused variants with `gather`) lower through `ZinSortLayer` and `ZinTopKLayer`.
 * The compiler pass `ZinRCASDecompositionUtils::CreatePartialSortDecomposition` unrolls the sorting network into a multi-task pipeline of `ZinNERCASLayer` tasks.
-* **Architectural Requirement:** RCAS requires 4 or more Neural Engine cores (`hal_params.ne_supports_rcas = 1`), supported on Apple Silicon H14 (A15/M2), H15 (A16/M3), H16 (A17 Pro/M4), H17 (A18 Pro), H18 (A19), and H18g/H19 (M6/A20 Pro).
+* **Architectural Requirement:** RCAS requires 4 or more Neural Engine cores (`hal_params.ne_supports_rcas = 1`), documented across Apple Silicon H14 (A15/M2), H15 (A16/M3), H16 (A17 Pro/M4), H17 (A18 Pro), and H18 (A19). On H18g/H19 (M6/A20 Pro, ISA v24), `ANECompiler` includes `ValidateRCASDependency<24u>` and `hwx_dump/h19_register_map.md` lists `OpMode 5` / `0x4914 RcasConfig`, though no H18g/H19 RCAS `.hwx` sample has been compiled and verified yet.
 * **Single Extremum vs. RCAS:** `argmax` and `argmin` do **not** use RCAS; they use the Planar Engine reduction tree (`PE_Config.pool = 2/3`) combined with the NE output index selector (`ArgSel = 2`). See [ANE_RCAS_ARCHITECTURE_REPORT.md](ANE_RCAS_ARCHITECTURE_REPORT.md) for full details.
 
 ---

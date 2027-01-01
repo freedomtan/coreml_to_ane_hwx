@@ -641,10 +641,12 @@ void print_pe_h13(const hwx_state_t *state) {
            "SecondSrc=%u\n",
            pe->cfg.enable, pe->cfg.op_mode, pe->cfg.relu_en, pe->cfg.cond,
            pe->cfg.first_source, pe->cfg.second_source);
-    printf("        PEBiasScale: Bias=0x%04x Scale=0x%04x\n",
-           pe->bias_scale.bias, pe->bias_scale.scale);
-    printf("        PEPreScale: 0x%04x PEFinalScale: 0x%08x\n",
-           pe->pre_scale.pre_scale, pe->final_scale.final_scale);
+    if (state->valid[H13_PE_START / 4 + 1])
+      printf("        PEBiasScale: Bias=0x%04x Scale=0x%04x\n",
+             pe->bias_scale.bias, pe->bias_scale.scale);
+    if (state->valid[H13_PE_START / 4 + 2])
+      printf("        PEPreScale: 0x%04x PEFinalScale: 0x%08x\n",
+             pe->pre_scale.pre_scale, pe->final_scale.final_scale);
   }
 }
 

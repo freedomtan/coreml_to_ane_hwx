@@ -530,7 +530,7 @@ def gen_instruction_stream():
             "Empty register file per task.\n"
             "Shows only what Task k itself writes.\n"
             "Unwritten ChannelCfg:\n"
-            "H14/15: 0 (unverified) · H16+: FP16",
+            "H14 and later: FP16",
             ha="center", va="center", fontsize=6.9, color=BLACK, linespacing=1.36)
 
     arrow(ax, 10.39, 2.50, 10.69, 2.78, color=AMBER, lw=1.4)

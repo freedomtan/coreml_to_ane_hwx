@@ -2431,30 +2431,24 @@ def decode_ane_td(section_data, subtype, dump_reg_blocks, dump_json):
     
     # sizeof(ane_header_h13_t) is 40 bytes (0x28)
     while offset + 40 <= total_len:
-        h = struct.unpack_from("<2H2B3H5I3Q", section_data, offset)
-        tid = h[0]
-        nid = h[1]
-        flags_b = h[2]
+        # Same layout as ane_header_h13_t.
+        (tid, nid, flags_b, exe_cycles, next_size, log_events, exceptions,
+         _debug_log, _debug_exc, flags, next_pointer, base_ene,
+         kbase) = struct.unpack_from("<HBB2H8I", section_data, offset)
         lnid = flags_b & 1
         eon = (flags_b >> 1) & 1
-        exe_cycles = h[3]
-        next_size = h[4] & 0x1F9 # wait, next_size:9 bits (bits 0-8). mask with 0x1FF
-        next_size = h[4] & 0x1FF
-        log_events = h[6] & 0xFFFFFF
-        exceptions = h[7] & 0xFFFFFF
-        flags = h[10]
+        next_size &= 0x1FF
+        log_events &= 0xFFFFFF
+        exceptions &= 0xFFFFFF
         tsr = (flags >> 19) & 1
         tse = (flags >> 16) & 1
         
-        next_pointer = h[11]
-        base_ene = h[12]
         rbase0 = base_ene & 0x1F
         rbase1 = (base_ene >> 6) & 0x1F
         wbase = (base_ene >> 12) & 0x1F
         tbase = (base_ene >> 18) & 0x1F
         ene = (base_ene >> 24) & 7
         
-        kbase = h[13]
         kbase0 = kbase & 0x1F
         kbe0 = (kbase >> 5) & 1
         kbase1 = (kbase >> 6) & 0x1F

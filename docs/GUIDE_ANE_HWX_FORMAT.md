@@ -182,10 +182,8 @@ typedef struct __attribute__((packed)) {
         uint32_t pad0 : 12;    // 0x020 bits 4-15
         uint32_t ene : 3;      // Execution Node Enables (0x020 bits 16-18)
         uint32_t pad1 : 13;    // 0x020 bits 19-31
-    } ctrl_flags;             // 0x020 Header[8]
-    uint16_t dtid;            // Dependent Task ID (0x024 Header[9] 0-15)
-    uint16_t pad8;            // Alignment padding (0x026 Header[9] 16-31)
-} ane_header_h16_t;
+    } ctrl_flags;             // 0x020 Header[8] (H16+ only; H14/H15 ends at 0x01c / 32 B)
+} ane_header_h16_t;           // 36 bytes (0x24); word 9 (0x024) is the first instruction word
 <!-- LIT:END(ane_header_h16_doc) -->
 
 > [!NOTE]

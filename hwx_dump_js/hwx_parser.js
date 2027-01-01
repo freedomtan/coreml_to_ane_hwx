@@ -253,7 +253,7 @@ function decodeInstructionStream(view, taskOffset, taskSizeWords, cpusubtype) {
     subtype: cpusubtype
   };
 
-  // Read Universal Header (first 40 bytes)
+  // Read Universal Header (32 bytes on H14/H15, 36 bytes on H16+)
   // LIT:BEGIN(td_header_h16_read)
   const tid_and_size = view.getUint32(taskOffset + 0, true);
   const exe_cycles_raw = view.getUint32(taskOffset + 4, true);
@@ -263,16 +263,14 @@ function decodeInstructionStream(view, taskOffset, taskSizeWords, cpusubtype) {
   const debug_exceptions = view.getUint32(taskOffset + 20, true);
   const dram_log_events = view.getUint32(taskOffset + 24, true);
   const unknown_flags = view.getUint32(taskOffset + 28, true);
-  const ctrl_flags = view.getUint32(taskOffset + 32, true);
-  const dtid_raw = view.getUint32(taskOffset + 36, true);
+  const ctrl_flags = (cpusubtype >= 7) ? view.getUint32(taskOffset + 32, true) : undefined;
 
   const tid = tid_and_size & 0xFFFF;
   const task_size = (tid_and_size >> 16) & 0x7FF;
   const exe_cycles = exe_cycles_raw & 0xFFFF;
-  const tsr = ctrl_flags & 0x1;
-  const tde = (ctrl_flags >> 1) & 0x1;
-  const ene = (ctrl_flags >> 16) & 0x7;
-  const dtid = dtid_raw & 0xFFFF;
+  const tsr = (ctrl_flags !== undefined) ? (ctrl_flags & 0x1) : undefined;
+  const tde = (ctrl_flags !== undefined) ? ((ctrl_flags >> 1) & 0x1) : undefined;
+  const ene = (ctrl_flags !== undefined) ? ((ctrl_flags >> 16) & 0x7) : undefined;
   // LIT:END(td_header_h16_read)
 
   // Starting word index for instruction stream
@@ -334,8 +332,7 @@ function decodeInstructionStream(view, taskOffset, taskSizeWords, cpusubtype) {
       ctrl_flags,
       tsr,
       tde,
-      ene,
-      dtid
+      ene
     },
     decodedInfo: recoveredInfo,
     activeRegisters: dumpState(runningState)
@@ -355,7 +352,6 @@ function parseH13Task(view, taskOffset, taskSizeWords) {
   const next_pointer = view.getUint32(taskOffset + 28, true);
   const bank_enables = view.getUint32(taskOffset + 32, true);
   const kbank_enables = view.getUint32(taskOffset + 36, true);
-  const dtid_raw = view.getUint32(taskOffset + 40, true);
 
   const tid = tid_and_flags & 0xFFFF;
   const nid = (tid_and_flags >> 16) & 0xFF;
@@ -363,7 +359,6 @@ function parseH13Task(view, taskOffset, taskSizeWords) {
   const eon = (tid_and_flags >> 25) & 1;
   const exe_cycles = exe_cycles_raw & 0xFFFF;
   const next_size = (exe_cycles_raw >> 16) & 0x1FF;
-  const dtid = dtid_raw & 0xFFFF;
 
   // Register Blocks at fixed TD offsets
   const H13_COMMON_BLOCK = 0x128;
@@ -461,7 +456,6 @@ function parseH13Task(view, taskOffset, taskSizeWords) {
       next_pointer,
       bank_enables,
       kbank_enables,
-      dtid,
       task_size: taskSizeWords
     },
     decodedInfo: {

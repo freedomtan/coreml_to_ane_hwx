@@ -2653,13 +2653,19 @@ def decode_ane_td_m4(section_data, subtype, dump_reg_blocks, dump_json):
     prev_tid = -1
     total_len = len(section_data)
     
-    # sizeof(ane_header_h16_t) is 40 bytes (0x28)
-    # Header format: tid(2B), task_size_n_flags(2B), exe_cycles(2B), pad1(2B),
+    # Header size: 32 bytes (0x20) on H14/H15, 36 bytes (0x24) on H16+
+    # Fields: tid(2B), task_size_n_flags(2B), exe_cycles(2B), pad1(2B),
     # log_events(4B), exceptions(4B), debug_log_events(4B), debug_exceptions(4B),
-    # dram_log_events(4B), unknown_flags(4B), ctrl_flags(4B), dtid(2B), pad8(2B)
-    while offset + 40 <= total_len:
-        h = struct.unpack_from("<4H 6I I 2H", section_data, offset)
+    # dram_log_events(4B), unknown_flags(4B)[, ctrl_flags(4B) on H16+]
+    hdr_size = 32 if subtype in (5, 6) else 36
+    while offset + hdr_size <= total_len:
         # LIT:BEGIN(td_header_h16_unpack)
+        if subtype in (5, 6):
+            h = struct.unpack_from("<4H 6I", section_data, offset)
+            ctrl_flags = None
+        else:
+            h = struct.unpack_from("<4H 6I I", section_data, offset)
+            ctrl_flags = h[10]
         tid = h[0]
         # h[1] is task_size and pad0.
         task_size = h[1] & 0x7FF
@@ -2668,11 +2674,12 @@ def decode_ane_td_m4(section_data, subtype, dump_reg_blocks, dump_json):
         exceptions = h[5] & 0xFFFFFF
         debug_log_events = h[6] & 0xFFFFFF
         dram_log_events = h[8] & 0xFFFFFF
-        ctrl_flags = h[10]
-        tsr = ctrl_flags & 1
-        tde = (ctrl_flags >> 1) & 1
-        ene = (ctrl_flags >> 16) & 7
-        dtid = h[11]
+        if ctrl_flags is not None:
+            tsr = ctrl_flags & 1
+            tde = (ctrl_flags >> 1) & 1
+            ene = (ctrl_flags >> 16) & 7
+        else:
+            tsr = tde = ene = None
         # LIT:END(td_header_h16_unpack)
         
         if task_size == 0:
@@ -2705,10 +2712,14 @@ def decode_ane_td_m4(section_data, subtype, dump_reg_blocks, dump_json):
         size_bytes = task_size * 4
         if not dump_json:
             print(f"      [ANE Task {task_idx} @ 0x{offset:x}] (Size: 0x{size_bytes:x} bytes)")
-            print(f"        TID: 0x{tid:04x} TaskSize: 0x{task_size:x} ExeCycles: {exe_cycles} ENE: {ene} DTID: 0x{dtid:04x}")
+            if subtype >= 7:
+                print(f"        TID: 0x{tid:04x} TaskSize: 0x{task_size:x} ExeCycles: {exe_cycles} ENE: {ene}")
+            else:
+                print(f"        TID: 0x{tid:04x} TaskSize: 0x{task_size:x} ExeCycles: {exe_cycles}")
             # LIT:BEGIN(td_header_h16_print)
             print(f"        LogEvents: 0x{log_events:06x} DebugLogEvents: 0x{debug_log_events:06x} DramLogEvents: 0x{dram_log_events:06x} Exceptions: 0x{exceptions:06x}")
-            print(f"        TSR: {tsr} TDE: {tde}")
+            if subtype >= 7:
+                print(f"        TSR: {tsr} TDE: {tde}")
             # LIT:END(td_header_h16_print)
             task_idx += 1
         else:

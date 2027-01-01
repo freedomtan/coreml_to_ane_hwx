@@ -124,7 +124,7 @@ Immediately following the header (at offset `0x28`) is the register stream. Each
 
 M4 uses an **Aligned Array** task structure with a **Dense Instruction** format (Burst/Scatter).
 
-### Header: `ane_header_h16_t` (0x28 bytes / 40 bytes)
+### Header: `ane_header_h16_t` (0x24 bytes / 36 bytes; H14/H15 is 32 bytes without `ctrl_flags`)
 ```c
 typedef struct {
   uint16_t tid;             // 0x000 (Header[0] 0-15)
@@ -136,10 +136,8 @@ typedef struct {
   uint32_t debug_exceptions : 24;  // 0x014 (Header[5])
   uint32_t dram_log_events : 24;   // 0x018 (Header[6], dram event ring buffer)
   uint32_t unknown_flags;   // 0x01c (Header[7])
-  uint32_t ctrl_flags;      // 0x020 (Header[8]: tsr, tde, ene)
-  uint16_t dtid;            // 0x024 (Header[9] 0-15)
-  uint16_t pad8;            // 0x026 (Header[9] 16-31)
-} ane_header_h16_t;
+  uint32_t ctrl_flags;      // 0x020 (Header[8], H16+ only: tsr, tde, ene)
+} ane_header_h16_t;         // word 9 (0x024) is the first instruction word
 ```
 Tasks are 16-byte aligned. If `task_size` is 0, the parser skips to the next alignment boundary.
 

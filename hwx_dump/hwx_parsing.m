@@ -2933,7 +2933,8 @@ void decode_ane_td_m4(const uint8_t *ptr, size_t total_len, uint32_t subtype,
   // g_max_tasks_safety, overridable with -m / -a) so a run into genuine non-task
   // bytes can't produce unbounded output by default.
 
-  while (offset + sizeof(ane_header_h16_t) <= total_len) {
+  size_t hdr_size = (subtype == 5 || subtype == 6) ? 32 : sizeof(ane_header_h16_t);
+  while (offset + hdr_size <= total_len) {
     const ane_header_h16_t *m4h = (const ane_header_h16_t *)(ptr + offset);
 
     if (m4h->task_size == 0) {
@@ -2973,14 +2974,19 @@ void decode_ane_td_m4(const uint8_t *ptr, size_t total_len, uint32_t subtype,
       uint32_t size_bytes = m4h->task_size * 4;
       printf("      [ANE Task %d (Stream %d) @ 0x%x] (Size: 0x%x bytes)\n", task_idx++,
              stream_idx, offset, size_bytes);
-      printf("        TID: 0x%04x TaskSize: 0x%x ExeCycles: %u ENE: %u DTID: "
-             "0x%04x\n",
-             m4h->tid, m4h->task_size, m4h->exe_cycles, m4h->ctrl_flags.ene,
-             m4h->dtid);
+      if (subtype >= 7) {
+        printf("        TID: 0x%04x TaskSize: 0x%x ExeCycles: %u ENE: %u\n",
+               m4h->tid, m4h->task_size, m4h->exe_cycles, m4h->ctrl_flags.ene);
+      } else {
+        printf("        TID: 0x%04x TaskSize: 0x%x ExeCycles: %u\n",
+               m4h->tid, m4h->task_size, m4h->exe_cycles);
+      }
 // LIT:BEGIN(td_header_h16_print)
 printf("        LogEvents: 0x%06x DebugLogEvents: 0x%06x DramLogEvents: 0x%06x Exceptions: 0x%06x\n",
        m4h->log_events, m4h->debug_log_events, m4h->dram_log_events, m4h->exceptions);
-printf("        TSR: %d TDE: %d\n", m4h->ctrl_flags.tsr, m4h->ctrl_flags.tde);
+if (subtype >= 7) {
+  printf("        TSR: %d TDE: %d\n", m4h->ctrl_flags.tsr, m4h->ctrl_flags.tde);
+}
       // LIT:END(td_header_h16_print)
     } else {
       task_idx++;

@@ -941,10 +941,6 @@
                     <span class="detail-val" id="val-td-tid">N/A</span>
                   </div>
                   <div class="detail-row">
-                    <span class="detail-lbl">Dependent ID (DTID)</span>
-                    <span class="detail-val" id="val-td-dtid">N/A</span>
-                  </div>
-                  <div class="detail-row">
                     <span class="detail-lbl">Size in 32-bit Words</span>
                     <span class="detail-val" id="val-td-words">N/A</span>
                   </div>
@@ -1215,7 +1211,6 @@
 
       // Update Universal Headers Detail list
       document.getElementById('val-td-tid').innerText = toHex(task.header.tid, 4);
-      document.getElementById('val-td-dtid').innerText = toHex(task.header.dtid, 4);
       document.getElementById('val-td-words').innerText = task.header.task_size;
       document.getElementById('val-td-tsr').innerText = task.header.tsr !== undefined ? task.header.tsr : "N/A";
       document.getElementById('val-td-tde').innerText = task.header.tde !== undefined ? task.header.tde : "N/A";

@@ -2075,6 +2075,42 @@ const char *get_hw_tensor_format_mode_name(uint32_t mode) {
   }
 }
 
+typedef struct {
+  uint32_t mode, mem_fmt, trunc, shift, offset_ch, interleave, cmp_vec;
+  uint32_t zero_pad_first, zero_pad_last, zero_pad_extra; // destination only
+} tdma_fmt_t;
+
+// H18/H19 moved the fields of the TileDMA format words.
+static tdma_fmt_t decode_tdma_fmt(uint32_t w, uint32_t subtype, int is_dst) {
+  BOOL h18 = subtype == 10 || subtype == 11;
+  tdma_fmt_t f = {0};
+  f.mode = w & 3;
+  f.offset_ch = (w >> 16) & 7;
+  if (h18) {
+    f.interleave = (w >> 4) & 0xF;
+    f.mem_fmt = (w >> 8) & 7;
+    f.trunc = (w >> 12) & 3;
+    f.shift = (w >> 15) & 1;
+    f.cmp_vec = (w >> 20) & 0xF;
+    if (is_dst) {
+      f.zero_pad_first = (w >> 28) & 1;
+      f.zero_pad_last = (w >> 29) & 1;
+      f.zero_pad_extra = w >> 30;
+    }
+  } else {
+    f.trunc = (w >> 4) & 7;
+    f.shift = (w >> 8) & (is_dst ? 7 : 0xF);
+    f.mem_fmt = (w >> 12) & 3;
+    f.interleave = (w >> 24) & 0xF;
+    f.cmp_vec = w >> 28;
+    if (is_dst) {
+      f.zero_pad_first = (w >> 20) & 1;
+      f.zero_pad_last = (w >> 21) & 1;
+    }
+  }
+  return f;
+}
+
 void print_tiledmasrc_h16(const hwx_state_t *state) {
   const ane_tiledmasrc_h16_t *src =
       (const ane_tiledmasrc_h16_t *)&state->values[H16_TILEDMA_SRC_START / 4];
@@ -2128,17 +2164,15 @@ void print_tiledmasrc_h16(const hwx_state_t *state) {
 
     // Format Info
     if (state->valid[(H16_TILEDMA_SRC_START + 0x68 + (i * 4)) / 4]) {
-      uint32_t mode = src->fmt[i].format_mode;
-      uint32_t mem_fmt = src->fmt[i].mem_fmt;
-      uint32_t trunc = src->fmt[i].trunc;
-      uint32_t shift = src->fmt[i].shift;
+      tdma_fmt_t f = decode_tdma_fmt(
+          state->values[(H16_TILEDMA_SRC_START + 0x68 + (i * 4)) / 4],
+          state->subtype, 0);
 
       printf("        %sFmt     : Mode=%u MemFmt=%u Trunc=%u Shift=%u -> %s\n",
-             src_names[i], mode, mem_fmt, trunc, shift,
-             get_hw_tensor_format_name_v17(mode, mem_fmt, trunc, shift));
-      printf("                 Intrlv=%u OffCh=%d CmpVec=%d\n",
-             src->fmt[i].interleave, src->fmt[i].offset_ch,
-             src->fmt[i].cmp_vec);
+             src_names[i], f.mode, f.mem_fmt, f.trunc, f.shift,
+             get_hw_tensor_format_name_v17(f.mode, f.mem_fmt, f.trunc, f.shift));
+      printf("                 Intrlv=%u OffCh=%u CmpVec=%u\n", f.interleave,
+             f.offset_ch, f.cmp_vec);
     }
 
     // Compressed Info
@@ -2215,18 +2249,17 @@ void print_tiledmadst_h16(const hwx_state_t *state) {
            dst->dstfmtmode.metadata_size);
   }
   if (state->valid[(H16_TILEDMA_DST_START + 0x38) / 4]) {
-    uint32_t mode = dst->dstfmt.mode;
-    uint32_t mem_fmt = dst->dstfmt.mem_fmt;
-    uint32_t trunc = dst->dstfmt.trunc;
-    uint32_t shift = dst->dstfmt.shift;
+    tdma_fmt_t f = decode_tdma_fmt(
+        state->values[(H16_TILEDMA_DST_START + 0x38) / 4], state->subtype, 1);
 
-    printf("        DstFmt: Mode=%u MemFmt=%u Trunc=%u Shift=%u -> %s\n", mode,
-           mem_fmt, trunc, shift,
-           get_hw_tensor_format_name_v17(mode, mem_fmt, trunc, shift));
-    printf(
-        "                OffCh=%u ZeroPad (F=%u, L=%u) Intrlv=%u CmpVec=%u\n",
-        dst->dstfmt.offset_ch, dst->dstfmt.zero_pad_first,
-        dst->dstfmt.zero_pad_last, dst->dstfmt.interleave, dst->dstfmt.cmp_vec);
+    printf("        DstFmt: Mode=%u MemFmt=%u Trunc=%u Shift=%u -> %s\n", f.mode,
+           f.mem_fmt, f.trunc, f.shift,
+           get_hw_tensor_format_name_v17(f.mode, f.mem_fmt, f.trunc, f.shift));
+    printf("                OffCh=%u ZeroPad (F=%u, L=%u) Intrlv=%u CmpVec=%u\n",
+           f.offset_ch, f.zero_pad_first, f.zero_pad_last, f.interleave,
+           f.cmp_vec);
+    if (f.zero_pad_extra)
+      printf("                ZeroPad bits[31:30]=%u\n", f.zero_pad_extra);
   }
   if (state->valid[(H16_TILEDMA_DST_START + 0x40) / 4]) {
     printf("        DstComp: En=%d (%s) Packing=%d MBSize=%d Lossy=%d\n",
@@ -2521,15 +2554,22 @@ static void print_ne_h19(const hwx_state_t *state) {
   print_without_words(state, H16_NE_START / 4, 64, 1, 1, print_ne_h16);
 }
 
-// H18 and H19 insert two TileDMA registers: source words 4-5, dest words 2-3.
+// H18 and H19 add TileDMA registers (DataSetId at source words 4-5 and dest
+// word 2, among them).
 static void print_tiledmasrc_h18(const hwx_state_t *state) {
   print_without_words(state, H16_TILEDMA_SRC_START / 4, 128, 4, 2,
                       print_tiledmasrc_h16);
 }
 
+// The destination block has a third inserted word before the compressed size.
+static void print_tiledmadst_h18_size(const hwx_state_t *state) {
+  print_without_words(state, H16_TILEDMA_DST_START / 4, 62, 17, 1,
+                      print_tiledmadst_h16);
+}
+
 static void print_tiledmadst_h18(const hwx_state_t *state) {
   print_without_words(state, H16_TILEDMA_DST_START / 4, 64, 2, 2,
-                      print_tiledmadst_h16);
+                      print_tiledmadst_h18_size);
 }
 
 static const arch_printers_t h16_printers = {

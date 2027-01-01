@@ -2031,6 +2031,19 @@ def print_l2_h18(state):
     print(f"        L2_Src1: Base=0x{state.values[base+4]:x}0 RS=0x{state.values[base+5]:x}0 CS=0x{state.values[base+6]:x}0 DS=0x{state.values[base+7]:x}0 GS=0x{state.values[base+8]:x}0")
     print(f"        L2_Result: Base=0x{state.values[base+19]:x}0 CS=0x{state.values[base+20]:x}0 RS=0x{state.values[base+21]:x}0 DS=0x{state.values[base+22]:x}0 GS=0x{state.values[base+23]:x}0 Type=0x{state.values[base+18]:x}")
 
+def decode_tdma_fmt(w, subtype, is_dst):
+    """Decode a TileDMA format word; H18/H19 moved its fields."""
+    mode, offset_ch = w & 3, (w >> 16) & 7
+    if subtype in (10, 11):
+        interleave, mem_fmt = (w >> 4) & 0xF, (w >> 8) & 7
+        trunc, shift, cmp_vec = (w >> 12) & 3, (w >> 15) & 1, (w >> 20) & 0xF
+        zero_pad = ((w >> 28) & 1, (w >> 29) & 1, (w >> 30) & 3)
+    else:
+        trunc, shift = (w >> 4) & 7, (w >> 8) & (7 if is_dst else 0xF)
+        mem_fmt, interleave, cmp_vec = (w >> 12) & 3, (w >> 24) & 0xF, (w >> 28) & 0xF
+        zero_pad = ((w >> 20) & 1, (w >> 21) & 1, 0)
+    return mode, mem_fmt, trunc, shift, offset_ch, interleave, cmp_vec, zero_pad
+
 def print_tiledmasrc_h16(state):
     base = H16_TILEDMA_SRC_START // 4
     print("        --- TileDMASrc (0x4D00) ---")
@@ -2086,15 +2099,9 @@ def print_tiledmasrc_h16(state):
         # Format Info
         fmt_word = base + 26 + i
         if state.valid[fmt_word]:
-            fval = state.values[fmt_word]
-            mode = fval & 3
-            trunc = (fval >> 4) & 7
-            shift = (fval >> 8) & 0xF
-            mem_fmt = (fval >> 12) & 3
-            offset_ch = (fval >> 16) & 7
+            mode, mem_fmt, trunc, shift, offset_ch, interleave, cmp_vec, _ = decode_tdma_fmt(
+                state.values[fmt_word], state.subtype, False)
             fmt_str = get_hw_tensor_format_name_v17(mode, mem_fmt, trunc, shift)
-            interleave = (fval >> 24) & 0xF
-            cmp_vec = (fval >> 28) & 0xF
             print(f"        {src_names[i]}Fmt     : Mode={mode} MemFmt={mem_fmt} Trunc={trunc} Shift={shift} -> {fmt_str}")
             # offset_ch/cmp_vec are uint32_t bitfields in ane_hwx_regs.h; .m
             # prints them unsigned via %d (no sign-extension), so match that.
@@ -2180,19 +2187,14 @@ def print_tiledmadst_h16(state):
         print(f"        DstMeta   : Addr=0x{m_hi:x}{m_lo:08x} FmtMode={fmt_mode_val} ({get_hw_tensor_format_mode_name(fmt_mode_val)}) Size=0x{meta_size:x}")
         
     if state.valid[base + 14]: # DstFmt (word 14)
-        fval = state.values[base + 14]
-        mode = fval & 3
-        trunc = (fval >> 4) & 7
-        shift = (fval >> 8) & 7
-        mem_fmt = (fval >> 12) & 3
-        offset_ch = (fval >> 16) & 7
-        zero_pad_first = (fval >> 20) & 1
-        zero_pad_last = (fval >> 21) & 1
-        interleave = (fval >> 24) & 0xF
-        cmp_vec = (fval >> 28) & 0xF
+        mode, mem_fmt, trunc, shift, offset_ch, interleave, cmp_vec, zero_pad = decode_tdma_fmt(
+            state.values[base + 14], state.subtype, True)
+        zero_pad_first, zero_pad_last, zero_pad_extra = zero_pad
         fmt_str = get_hw_tensor_format_name_v17(mode, mem_fmt, trunc, shift)
         print(f"        DstFmt: Mode={mode} MemFmt={mem_fmt} Trunc={trunc} Shift={shift} -> {fmt_str}")
         print(f"                OffCh={offset_ch} ZeroPad (F={zero_pad_first}, L={zero_pad_last}) Intrlv={interleave} CmpVec={cmp_vec}")
+        if zero_pad_extra:
+            print(f"                ZeroPad bits[31:30]={zero_pad_extra}")
         
     if state.valid[base + 16]: # DstComp (word 16)
         cval = state.values[base + 16]
@@ -2482,7 +2484,9 @@ def report_hwx_state(state, dump_reg_blocks):
         print_l2_h16(state)
         if state.subtype in (10, 11):  # two inserted registers on H18/H19
             print_without_words(state, H16_TILEDMA_SRC_START // 4, 128, 4, 2, print_tiledmasrc_h16)
-            print_without_words(state, H16_TILEDMA_DST_START // 4, 64, 2, 2, print_tiledmadst_h16)
+            # A third inserted word sits before the compressed size.
+            print_without_words(state, H16_TILEDMA_DST_START // 4, 64, 2, 2,
+                                lambda v: print_without_words(v, H16_TILEDMA_DST_START // 4, 62, 17, 1, print_tiledmadst_h16))
         else:
             print_tiledmasrc_h16(state)
             print_tiledmadst_h16(state)

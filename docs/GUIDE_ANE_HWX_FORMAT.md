@@ -721,7 +721,24 @@ Texture-cache crop window for the two sources: **s1x** (`bits [5:0]`), **s1y** (
 Feeds tile data from DRAM into the Convolution/NE pipeline for up to two sources (`Src1`/`Src2`); word numbers below are relative to the block base and describe `print_tiledmasrc_h16`. Many words in `ane_tiledmasrc_h16_t` are marked `res`/`unk` in the header and are not decoded by any parser (printed as raw hex, if at all) — only fields the parsers actually interpret are listed here.
 
 > [!IMPORTANT]
-> **H18 and H19 shift these word numbers** (TileDMA Destination too: two registers are inserted from word 2, moving strides to 6-9 and `DstFmt` to 16). The format words also differ in bit layout on H18/H19 (`0x00008313` in the source word where H16 has `0x01003103` for the same model), so do not apply the H16 field decode to them; their layout is not yet worked out. In the source block, two registers are inserted from word 4: the Src1 strides start at word 6 (H16: 4), Src2 at 12 (H16: 10), `Fmt` is at 28/29 (H16: 26/27) and the Src1 crop offset at 35 (H16: 33). The numbers below are for H16/H17.
+> **H18 and H19 shift these word numbers** (TileDMA Destination too: two registers are inserted from word 2, moving strides to 6-9 and `DstFmt` to 16). The fields inside the format words moved too (table below). In the source block, two registers are inserted from word 4: the Src1 strides start at word 6 (H16: 4), Src2 at 12 (H16: 10), `Fmt` is at 28/29 (H16: 26/27) and the Src1 crop offset at 35 (H16: 33). The numbers below are for H16/H17.
+>
+> | Format-word field | H16/H17 | H18/H19 |
+> |---|---|---|
+> | Mode | [1:0] | [1:0] |
+> | Interleave | [27:24] | [7:4] |
+> | MemFmt | [13:12] | [10:8] (adds value 4, meaning unknown) |
+> | Truncation | [6:4] | [13:12] |
+> | Shift | [11:8] (Dst [10:8]) | [15] |
+> | OffCh | [18:16] | [18:16] |
+> | CmpVec | [31:28] | [23:20] |
+> | Dst ZeroPad (F, L) | [20], [21] | [28], [29] (bits 30-31 also set; meaning unknown) |
+>
+> The Dst block has a third inserted word before the compressed size, which is at word 21 (H16: 18), with the crop offset at 23 (H16: 20). The words inserted at Src 4-5 and Dst 2 hold `DataSetId`.
+>
+> Setter offsets show no inserted registers in Common, L2 or PE, and only the one H19 NE word. In compiled files the KernelDMA enable and coefficient words are at the same positions on H17, H18 and H19; its bias and LUT words have not been checked.
+>
+> These come from ANECompiler's `SetTileDma*` setters for each ISA. For the same conv model, H19 `0x00008313` and H16 `0x01003103` decode to the same values.
 
 #### DMAConfig (Words 0-1, one per source)
 * **enable** (`bit [0]`): Enable this source's DMA.
@@ -1305,7 +1322,7 @@ These points were found while writing an independent Haskell parser (`hwx_dump/h
 | 15 | H14/H15 `MacCfg` | Word 14, not word 10 (section 7). Fixed in the parsers. |
 | 16 | H14/H15 `ChannelCfg` | Same codes as H16+, and unwritten means `float16` (section 5). Fixed in the parsers. |
 | 17 | H19 NE block | One register is inserted at word 1 (section 6.1). Fixed in the parsers and header. |
-| 18 | H18/H19 `TileDMA` | Two registers are inserted from word 4 (Src) and word 2 (Dst) (section 6.4). Fixed in the parsers; the H18/H19 format-word layout is still unknown. |
+| 18 | H18/H19 `TileDMA` | Two registers are inserted from word 4 (Src) and word 2 (Dst) (section 6.4). Fixed in the parsers; the format-word fields moved as well. |
 
 ### Other ANE-specific load commands
 

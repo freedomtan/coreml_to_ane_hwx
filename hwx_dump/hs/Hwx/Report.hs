@@ -152,20 +152,29 @@ denseTask o arch prev t =
             , ""
             ]
       _ -> []
-    ctrl = tCtrl t
     headerLines
       | optJson o = []
       | otherwise =
-          [ "      [ANE Task " <> int (tIndex t) <> " (Stream " <> int (tStream t) <> ") @ 0x" <> hx (tOffset t)
-              <> "] (Size: 0x" <> hx (tSizeWords t * 4) <> " bytes)"
-          , "        TID: 0x" <> hexN 4 (tTid t) <> " TaskSize: 0x" <> hx (tSizeWords t)
-              <> " ExeCycles: " <> int (tExeCycles t) <> " ENE: " <> int (field 18 16 ctrl)
-              <> " DTID: 0x" <> hexN 4 (tDtid t)
-          , "        LogEvents: 0x" <> hexN 6 (tLogEvents t) <> " DebugLogEvents: 0x"
-              <> hexN 6 (tDbgLogEvents t) <> " DramLogEvents: 0x" <> hexN 6 (tDramLog t)
-              <> " Exceptions: 0x" <> hexN 6 (tExceptions t)
-          , "        TSR: " <> int (ctrl .&. 1) <> " TDE: " <> int ((ctrl `shiftR` 1) .&. 1)
-          ]
+          case tCtrl t of
+            Just ctrl ->
+              [ "      [ANE Task " <> int (tIndex t) <> " (Stream " <> int (tStream t) <> ") @ 0x" <> hx (tOffset t)
+                  <> "] (Size: 0x" <> hx (tSizeWords t * 4) <> " bytes)"
+              , "        TID: 0x" <> hexN 4 (tTid t) <> " TaskSize: 0x" <> hx (tSizeWords t)
+                  <> " ExeCycles: " <> int (tExeCycles t) <> " ENE: " <> int (field 18 16 ctrl)
+              , "        LogEvents: 0x" <> hexN 6 (tLogEvents t) <> " DebugLogEvents: 0x"
+                  <> hexN 6 (tDbgLogEvents t) <> " DramLogEvents: 0x" <> hexN 6 (tDramLog t)
+                  <> " Exceptions: 0x" <> hexN 6 (tExceptions t)
+              , "        TSR: " <> int (ctrl .&. 1) <> " TDE: " <> int ((ctrl `shiftR` 1) .&. 1)
+              ]
+            Nothing ->
+              [ "      [ANE Task " <> int (tIndex t) <> " (Stream " <> int (tStream t) <> ") @ 0x" <> hx (tOffset t)
+                  <> "] (Size: 0x" <> hx (tSizeWords t * 4) <> " bytes)"
+              , "        TID: 0x" <> hexN 4 (tTid t) <> " TaskSize: 0x" <> hx (tSizeWords t)
+                  <> " ExeCycles: " <> int (tExeCycles t)
+              , "        LogEvents: 0x" <> hexN 6 (tLogEvents t) <> " DebugLogEvents: 0x"
+                  <> hexN 6 (tDbgLogEvents t) <> " DramLogEvents: 0x" <> hexN 6 (tDramLog t)
+                  <> " Exceptions: 0x" <> hexN 6 (tExceptions t)
+              ]
     body
       | optJson o = jsonRegs arch (tRegs t)
       | otherwise =

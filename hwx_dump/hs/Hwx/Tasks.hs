@@ -18,7 +18,7 @@ import Data.Bits (complement, shiftR, testBit, (.&.))
 import qualified Data.ByteString as BS
 import Data.List (mapAccumL, unfoldr)
 import Data.Word (Word16, Word32)
-import Hwx.Arch (Arch, taskStreamStartWord)
+import Hwx.Arch (Arch, archSubtype, taskStreamStartWord)
 import Hwx.Decode (slice, word32At, words32)
 import Hwx.VM (RegFile, emptyRegFile, field, setReg)
 
@@ -43,8 +43,7 @@ data Task = Task
   , tExceptions :: !Word32
   , tDbgLogEvents :: !Word32
   , tDramLog :: !Word32
-  , tCtrl :: !Word32
-  , tDtid :: !Word16
+  , tCtrl :: !(Maybe Word32)
   , tRegs :: !RegFile
   }
 
@@ -121,14 +120,15 @@ walkDense arch carry cap sec = Walk tasks notes
               , tExceptions = nth 3 .&. 0xFFFFFF
               , tDbgLogEvents = nth 4 .&. 0xFFFFFF
               , tDramLog = nth 6 .&. 0xFFFFFF
-              , tCtrl = nth 8
-              , tDtid = fromIntegral (nth 9 .&. 0xFFFF)
+              , tCtrl = if archSubtype arch >= 7 then Just (nth 8) else Nothing
               , tRegs = regs
               }
       in ((regs, Just tid, stream'), task)
 
+    hdrBytes = taskStreamStartWord arch * 4
+
     nextRaw off
-      | off + 40 > BS.length sec = Nothing
+      | off + hdrBytes > BS.length sec = Nothing
       | otherwise = case word32At sec off of
           Nothing -> Nothing
           Just w0 ->

@@ -571,7 +571,7 @@ const char* ZinRCASLayer::OpCodeKindToString(uint32_t op_code) {
 ##### Compiler Lowering Context
 * High-level MIL operations `argsort` and `topk` (and their fused variants with `gather`) lower through `ZinSortLayer` and `ZinTopKLayer`.
 * The compiler pass `ZinRCASDecompositionUtils::CreatePartialSortDecomposition` unrolls the sorting network into a multi-task pipeline of `ZinNERCASLayer` tasks.
-* **Architectural Requirement:** RCAS requires 4 or more Neural Engine cores (`hal_params.ne_supports_rcas = 1`), documented across Apple Silicon H14 (A15/M2), H15 (A16/M3), H16 (A17 Pro/M4), H17 (A18 Pro), and H18 (A19). H19 (ISA v24) also compiles `argsort` to RCAS tasks: the `RcasConfig` words match H18's, at NE word 6 because of the inserted register, and the whole task sequence appears twice. In the same tests `argsort` failed to compile for `h14` (`InvalidUnit`).
+* **Architectural Requirement:** RCAS requires 4 or more Neural Engine cores (`hal_params.ne_supports_rcas = 1`), and starts at H15 (A16/M3): H16 (A17 Pro/M4), H17 (A18 Pro) and H18 (A19) have it too. H13 and H14 do not: `SetRcasMode` for ISA 7 and ISA 11 asserts `Rcas is not supported`, and `argsort` and `topk` fail to compile for them (`InvalidUnit`). H19 (ISA v24) also compiles `argsort` to RCAS tasks: the `RcasConfig` words match H18's, at NE word 6 because of the inserted register, and the whole task sequence appears twice.
 * **Single Extremum vs. RCAS:** `argmax` and `argmin` do **not** use RCAS; they use the Planar Engine reduction tree (`PE_Config.pool = 2/3`) combined with the NE output index selector (`ArgSel = 2`). See [ANE_RCAS_ARCHITECTURE_REPORT.md](ANE_RCAS_ARCHITECTURE_REPORT.md) for full details.
 
 ---
@@ -674,7 +674,7 @@ All three source-config words share the same low-bit layout:
 * **interleave** (`bits [11:8]`): Channel interleave factor.
 * **alias_planar_src** (`bit [20]`) / **alias_planar_rslt** (`bit [22]`): Alias onto the Planar Engine's source/result buffer instead.
 * **compression** (`bits [26:25]`): L2 compression mode for this stream.
-* `SrcIdxCfg` additionally has **bit27** (`bit [27]`, meaning not yet decoded by any parser — printed as a raw bit by `.py`) in place of `Src1Cfg`/`Src2Cfg`'s `compression` field at that position.
+* `SrcIdxCfg` additionally has **bit27** (`bit [27]`, meaning not yet decoded by any parser — printed as a raw bit by `.py`) in place of `Src1Cfg`/`Src2Cfg`'s `compression` field at that position. ANECompiler writes it only through the generic `SetField` setter (field 40); no caller passing that field was found, and `SrcIdxCfg` is zero wherever it is written in 173 compiled `h16`-`h19` files, so its meaning is still unknown.
 
 #### Src1 / Src2 / SrcIdx tensor-address blocks (Words 4-17, `0x4110`-`0x4144`)
 Each of the three source streams has a `Base`/`ChannelStride`/`RowStride`/`DepthStride`/`GroupStride` quintet (`SrcIdx` omits `RowStride`, so it's a quartet: `Base`/`ChannelStride`/`DepthStride`/`GroupStride`). Every one of these words uses the same **shifted-pointer encoding**: a 17-bit value at `bits [20:4]`, with the low 4 bits always zero (16-byte-aligned) and `bits [3:0]`/`bits [31:21]` unused/reserved:

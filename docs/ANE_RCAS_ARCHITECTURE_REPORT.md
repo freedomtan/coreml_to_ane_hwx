@@ -149,5 +149,5 @@ classDiagram
 
 1. **RCAS Exclusivity:** In Apple's Neural Engine architecture, the hardware RCAS comparator network is exclusively reserved for **sorting and ranking operations** (`sort`, `argsort`, `topk`, and their fused `gather` variants).
 2. **Single-Element Reduction Separation:** Finding the single maximum/minimum index (`argmax`/`argmin`) does **not** invoke RCAS; instead, it uses the Planar Engine reduction tree combined with the Neural Engine output multiplexer (`ArgSel = 2`).
-3. **Hardware Evolution:** RCAS requires 4 or more NE engines (`hal_params.ne_supports_rcas = 1`). Supported across H14 (A15/M2), H15 (A16/M3), H16 (A17 Pro/M4), H17 (A18 Pro), and H18 (A19).
+3. **Hardware Evolution:** RCAS requires 4 or more NE engines (`hal_params.ne_supports_rcas = 1`). Supported from H15 (A16/M3) on: H16 (A17 Pro/M4), H17 (A18 Pro), H18 (A19) and H19. Not supported on H13 or H14: `SetRcasMode` for ISA 7 and ISA 11 asserts `Rcas is not supported`, and `argsort` and `topk` fail to compile for them.
 4. **Data Type Strictness:** RCAS operates exclusively in half-precision floating point formats (`FLOAT16` or `E5M2`); integer and FP32 sorting requires compiler-inserted casting stages.

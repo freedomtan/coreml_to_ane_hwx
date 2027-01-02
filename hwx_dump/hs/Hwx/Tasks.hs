@@ -108,10 +108,12 @@ walkDense arch carry cap sec = Walk tasks notes
           base = case carry of
             Fresh -> emptyRegFile
             Persist -> carried
-          ctrl = if archSubtype arch >= 7 then Just (nth 8) else Nothing
+          isH14H15 = archSubtype arch == 5 || archSubtype arch == 6
+          ctrl = Just (nth (if isH14H15 then 7 else 8))
           tde = maybe False (\c -> testBit c 1) ctrl
           startWord = taskStreamStartWord arch + (if tde then 1 else 0)
-          dtid = if tde && size >= 10 then Just (fromIntegral (nth 9 .&. 0xFFFF)) else Nothing
+          dtidIdx = if isH14H15 then 8 else 9
+          dtid = if tde && size > dtidIdx then Just (fromIntegral (nth dtidIdx .&. 0xFFFF)) else Nothing
           regs = decodeStream (drop startWord (take size ws)) base
           nth n = at n ws
           task =
@@ -125,8 +127,8 @@ walkDense arch carry cap sec = Walk tasks notes
               , tLogEvents = nth 2 .&. 0xFFFFFF
               , tExceptions = nth 3 .&. 0xFFFFFF
               , tDbgLogEvents = nth 4 .&. 0xFFFFFF
-              , tDramLog = nth 6 .&. 0xFFFFFF
-              , tLiveOuts = nth 7
+              , tDramLog = if isH14H15 then 0 else nth 6 .&. 0xFFFFFF
+              , tLiveOuts = nth (if isH14H15 then 6 else 7)
               , tCtrl = ctrl
               , tDtid = dtid
               , tRegs = regs

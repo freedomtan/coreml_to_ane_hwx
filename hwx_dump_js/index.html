@@ -450,6 +450,74 @@
       border: 1px solid rgba(16, 185, 129, 0.3);
     }
 
+    .badge-warning {
+      background: rgba(245, 158, 11, 0.15);
+      color: #fcd34d;
+      border: 1px solid rgba(245, 158, 11, 0.3);
+    }
+
+    .stream-divider {
+      padding: 0.35rem 0.65rem;
+      margin-top: 0.35rem;
+      font-size: 0.72rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: #fcd34d;
+      background: rgba(245, 158, 11, 0.08);
+      border: 1px solid rgba(245, 158, 11, 0.25);
+      border-radius: 6px;
+    }
+
+    .task-controls {
+      display: flex;
+      flex-direction: column;
+      gap: 0.45rem;
+      margin-bottom: 0.65rem;
+    }
+
+    .task-controls input,
+    .task-controls select {
+      width: 100%;
+      background: rgba(255, 255, 255, 0.03);
+      border: 1px solid var(--border-color);
+      border-radius: 6px;
+      padding: 0.4rem 0.6rem;
+      color: var(--text-main);
+      font-family: var(--font-family);
+      font-size: 0.8rem;
+    }
+
+    .pagination-bar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-top: 0.6rem;
+      gap: 0.4rem;
+      font-size: 0.75rem;
+      color: var(--text-muted);
+    }
+
+    .page-btn {
+      background: rgba(255, 255, 255, 0.05);
+      border: 1px solid var(--border-color);
+      color: var(--text-main);
+      border-radius: 6px;
+      padding: 0.25rem 0.55rem;
+      font-size: 0.75rem;
+      cursor: pointer;
+    }
+
+    .page-btn:hover:not(:disabled) {
+      border-color: var(--color-primary);
+      color: var(--color-primary);
+    }
+
+    .page-btn:disabled {
+      opacity: 0.4;
+      cursor: not-allowed;
+    }
+
     /* Register Table Panel */
     .reg-panel {
       display: flex;
@@ -626,7 +694,7 @@
       </div>
     </div>
     <div class="brand-logo" style="background: rgba(255,255,255,0.05); box-shadow: none; font-size: 0.85rem; width: auto; padding: 0.25rem 0.75rem; border-radius: 8px; border: 1px solid var(--border-color);">
-      JS/HTML Parser V3
+      JS/HTML Parser V4
     </div>
   </header>
 
@@ -682,14 +750,33 @@
               <span class="info-label">__text Size</span>
               <span class="info-val" id="meta-text-size">0x0</span>
             </div>
+            <div class="info-item">
+              <span class="info-label">Streams</span>
+              <span class="info-val" id="meta-streams">1</span>
+            </div>
+            <div class="info-item" id="meta-symbols-row" style="display: none; flex-direction: column; align-items: flex-start; gap: 0.25rem;">
+              <span class="info-label">Network Symbols</span>
+              <span class="info-val" id="meta-symbols" style="font-size: 0.75rem; color: #93c5fd; word-break: break-all;"></span>
+            </div>
           </div>
         </div>
 
         <!-- Task list selector -->
         <div class="glass-panel" style="flex: 1; display: flex; flex-direction: column;">
           <h3 class="panel-title">Tasks</h3>
+          <div class="task-controls">
+            <select id="stream-filter" style="display: none;" onchange="onTaskFilterChange()">
+              <option value="ALL">All Streams</option>
+            </select>
+            <input type="text" id="task-filter" placeholder="Filter by task # or TID (e.g. 0x0010)..." oninput="onTaskFilterChange()" />
+          </div>
           <div class="task-list" id="task-selector-list">
             <!-- Populated dynamically -->
+          </div>
+          <div class="pagination-bar" id="task-pagination">
+            <button class="page-btn" id="page-prev-btn" onclick="changeTaskPage(-1)">Prev</button>
+            <span id="page-info">Showing 0–0 of 0</span>
+            <button class="page-btn" id="page-next-btn" onclick="changeTaskPage(1)">Next</button>
           </div>
         </div>
       </div>
@@ -795,6 +882,26 @@
                 <span class="detail-val" id="val-ne-pen">N/A</span>
               </div>
               <div class="detail-row">
+                <span class="detail-lbl">Palette Bits (pbits)</span>
+                <span class="detail-val" id="val-ne-pbits">N/A</span>
+              </div>
+              <div class="detail-row">
+                <span class="detail-lbl">Palette Block Size (H17+)</span>
+                <span class="detail-val" id="val-ne-palblksz">N/A</span>
+              </div>
+              <div class="detail-row">
+                <span class="detail-lbl">KernelCfg2 (H19)</span>
+                <span class="detail-val" id="val-ne-kcfg2">N/A</span>
+              </div>
+              <div class="detail-row">
+                <span class="detail-lbl">RCAS Config</span>
+                <span class="detail-val" id="val-ne-rcas">N/A</span>
+              </div>
+              <div class="detail-row">
+                <span class="detail-lbl">RoundMode / SR</span>
+                <span class="detail-val" id="val-ne-roundmode">N/A</span>
+              </div>
+              <div class="detail-row">
                 <span class="detail-lbl">Sparse Weight Enable (sen)</span>
                 <span class="detail-val" id="val-ne-sen">N/A</span>
               </div>
@@ -817,6 +924,10 @@
               <div class="detail-row">
                 <span class="detail-lbl">Input Format (ChCfg.InFmt)</span>
                 <span class="detail-val" id="val-common-infmt">N/A</span>
+              </div>
+              <div class="detail-row">
+                <span class="detail-lbl">Src2 Format (ChCfg.Src2InFmt)</span>
+                <span class="detail-val" id="val-common-src2fmt">N/A</span>
               </div>
               <div class="detail-row">
                 <span class="detail-lbl">Output Format (ChCfg.OutFmt)</span>
@@ -853,6 +964,14 @@
                 <span class="detail-lbl">Trace Enable</span>
                 <span class="detail-val" id="val-task-traceen">N/A</span>
               </div>
+              <div class="detail-row">
+                <span class="detail-lbl">NE Config (OCG/Fat/HalfWU)</span>
+                <span class="detail-val" id="val-task-necfg">N/A</span>
+              </div>
+              <div class="detail-row">
+                <span class="detail-lbl">Conv Config (K/S/P/O)</span>
+                <span class="detail-val" id="val-task-conv">N/A</span>
+              </div>
             </div>
 
             <!-- L2 Cache & DMA Buffers -->
@@ -884,6 +1003,22 @@
                 <span class="detail-lbl">TileDMA Dst Base Address</span>
                 <span class="detail-val" id="val-tdma-dst">N/A</span>
               </div>
+              <div class="detail-row">
+                <span class="detail-lbl">TileDMA Src1 Format</span>
+                <span class="detail-val" id="val-tdma-src1fmt">N/A</span>
+              </div>
+              <div class="detail-row">
+                <span class="detail-lbl">TileDMA Src2 Format</span>
+                <span class="detail-val" id="val-tdma-src2fmt">N/A</span>
+              </div>
+              <div class="detail-row">
+                <span class="detail-lbl">TileDMA Dst Format & ZeroPad</span>
+                <span class="detail-val" id="val-tdma-dstfmt">N/A</span>
+              </div>
+              <div class="detail-row">
+                <span class="detail-lbl">CacheDMA Control</span>
+                <span class="detail-val" id="val-cachedma-ctrl">N/A</span>
+              </div>
             </div>
 
             <!-- Planar Engine (PE) -->
@@ -908,7 +1043,7 @@
                 <span class="detail-val" id="val-pe-cond">N/A</span>
               </div>
               <div class="detail-row pe-row">
-                <span class="detail-lbl">PE Nonlinear Activation</span>
+                <span class="detail-lbl">PE Reduction Post-Process (NL)</span>
                 <span class="detail-val" id="val-pe-nl">N/A</span>
               </div>
               <div class="detail-row pe-row">
@@ -927,6 +1062,14 @@
                 <span class="detail-lbl">PE Source 2 Select</span>
                 <span class="detail-val" id="val-pe-src2">N/A</span>
               </div>
+              <div class="detail-row pe-row">
+                <span class="detail-lbl">PE H17+ Config (CtoW/Idx)</span>
+                <span class="detail-val" id="val-pe-h17cfg">N/A</span>
+              </div>
+              <div class="detail-row pe-row">
+                <span class="detail-lbl">PE Float Params (Scale/Bias)</span>
+                <span class="detail-val" id="val-pe-floats">N/A</span>
+              </div>
             </div>
 
             <!-- Task Header & Flags -->
@@ -941,8 +1084,20 @@
                     <span class="detail-val" id="val-td-tid">N/A</span>
                   </div>
                   <div class="detail-row">
+                    <span class="detail-lbl">Stream Index</span>
+                    <span class="detail-val" id="val-td-stream">N/A</span>
+                  </div>
+                  <div class="detail-row">
                     <span class="detail-lbl">Size in 32-bit Words</span>
                     <span class="detail-val" id="val-td-words">N/A</span>
+                  </div>
+                  <div class="detail-row">
+                    <span class="detail-lbl">DRAM Log Events (Hdr[6])</span>
+                    <span class="detail-val" id="val-td-dramlog">N/A</span>
+                  </div>
+                  <div class="detail-row">
+                    <span class="detail-lbl">Live Outs (Hdr[7])</span>
+                    <span class="detail-val" id="val-td-liveouts">N/A</span>
                   </div>
                 </div>
                 <div>
@@ -953,6 +1108,26 @@
                   <div class="detail-row">
                     <span class="detail-lbl">Task Descriptor Enable (TDE)</span>
                     <span class="detail-val" id="val-td-tde">N/A</span>
+                  </div>
+                  <div class="detail-row">
+                    <span class="detail-lbl">Dependent Task ID (DTID, Hdr[9])</span>
+                    <span class="detail-val" id="val-td-dtid">N/A</span>
+                  </div>
+                  <div class="detail-row">
+                    <span class="detail-lbl">Prefetch DMA En (bit 3)</span>
+                    <span class="detail-val" id="val-td-prefetchdma">N/A</span>
+                  </div>
+                  <div class="detail-row">
+                    <span class="detail-lbl">Perf Trace En (bit 4, H17+)</span>
+                    <span class="detail-val" id="val-td-traceen">N/A</span>
+                  </div>
+                  <div class="detail-row">
+                    <span class="detail-lbl">LDTID/RDTID En (bit 5, H19)</span>
+                    <span class="detail-val" id="val-td-ldtid">N/A</span>
+                  </div>
+                  <div class="detail-row">
+                    <span class="detail-lbl">Publish (bit 6, H19)</span>
+                    <span class="detail-val" id="val-td-publish">N/A</span>
                   </div>
                   <div class="detail-row">
                     <span class="detail-lbl">Enable Neural Engine (ENE)</span>
@@ -980,6 +1155,7 @@
                 <option value="TileDMA Src">TileDMA Source</option>
                 <option value="TileDMA Dst">TileDMA Destination</option>
                 <option value="KernelDMA">KernelDMA</option>
+                <option value="CacheDMA">CacheDMA & Telemetry</option>
               </select>
             </div>
             <div class="table-container">
@@ -989,6 +1165,7 @@
                     <th>Byte Address</th>
                     <th>Word Index</th>
                     <th>Hardware Block</th>
+                    <th>Register Name</th>
                     <th>Hex Value (32-bit)</th>
                   </tr>
                 </thead>
@@ -1022,6 +1199,9 @@
     // State Variables
     let parsedData = null;
     let selectedTaskIdx = 0;
+    let filteredTaskIndices = [];
+    let taskPage = 0;
+    const TASK_PAGE_SIZE = 200;
 
     // Set up Drag & Drop listeners
     const dropzone = document.getElementById('dropzone');
@@ -1057,12 +1237,15 @@
         try {
           const buffer = e.target.result;
           parsedData = parseHwxFile(buffer);
+          taskPage = 0;
           
           // Show Dashboard & Fill content
           document.getElementById('dashboard').style.display = 'grid';
           displayFileMetadata(file);
-          populateTaskList();
-          selectTask(0);
+          initStreamFilter();
+          document.getElementById('task-filter').value = '';
+          onTaskFilterChange();
+          if (parsedData.tasks.length > 0) selectTask(0);
         } catch (err) {
           alert("Error parsing file: " + err.message);
           console.error(err);
@@ -1076,33 +1259,132 @@
       const h = parsedData.header;
       document.getElementById('meta-arch').innerText = h.archName;
       document.getElementById('meta-size').innerText = (file.size / 1024).toFixed(2) + " KB";
-      document.getElementById('meta-tasks').innerText = parsedData.tasks.length;
+      document.getElementById('meta-tasks').innerText = parsedData.tasks.length.toLocaleString();
       document.getElementById('meta-subtype').innerText = toHex(h.cpusubtype, 4);
       document.getElementById('meta-magic').innerText = toHex(h.magic, 8);
       document.getElementById('meta-text-offset').innerText = toHex(parsedData.section.offset, 8);
       document.getElementById('meta-text-size').innerText = toHex(parsedData.section.size, 8);
+      const streamCount = (parsedData.streams && parsedData.streams.length) ? parsedData.streams.length : 1;
+      document.getElementById('meta-streams').innerText = streamCount;
+      const symRow = document.getElementById('meta-symbols-row');
+      if (h.symbols && h.symbols.length > 0) {
+        symRow.style.display = 'flex';
+        document.getElementById('meta-symbols').innerText = h.symbols.slice(0, 8).join(', ') + (h.symbols.length > 8 ? ` (+${h.symbols.length - 8} more)` : '');
+      } else {
+        symRow.style.display = 'none';
+      }
     }
 
-    // Populate Task Tabs in Sidebar
+    function initStreamFilter() {
+      const sel = document.getElementById('stream-filter');
+      const streams = parsedData.streams || [];
+      if (streams.length <= 1) {
+        sel.style.display = 'none';
+        sel.innerHTML = '<option value="ALL">All Streams</option>';
+        return;
+      }
+      sel.style.display = 'block';
+      sel.innerHTML = `<option value="ALL">All Streams (${streams.length})</option>`;
+      streams.forEach(s => {
+        const opt = document.createElement('option');
+        opt.value = String(s.index);
+        opt.innerText = `Stream #${s.index} (${s.taskCount.toLocaleString()} tasks, first TID ${toHex(s.firstTid, 4)})`;
+        sel.appendChild(opt);
+      });
+    }
+
+    function onTaskFilterChange() {
+      if (!parsedData) return;
+      const streamVal = document.getElementById('stream-filter').value;
+      const query = document.getElementById('task-filter').value.trim().toLowerCase();
+      filteredTaskIndices = [];
+      for (let i = 0; i < parsedData.tasks.length; i++) {
+        const t = parsedData.tasks[i];
+        if (streamVal !== 'ALL' && String(t.streamIndex || 0) !== streamVal) continue;
+        if (query) {
+          const tidHex = toHex(t.header.tid, 4).toLowerCase();
+          if (!String(t.taskIndex).includes(query) && !tidHex.includes(query)) continue;
+        }
+        filteredTaskIndices.push(i);
+      }
+      taskPage = 0;
+      populateTaskList();
+    }
+
+    function changeTaskPage(delta) {
+      const maxPage = Math.max(0, Math.ceil(filteredTaskIndices.length / TASK_PAGE_SIZE) - 1);
+      taskPage = Math.max(0, Math.min(maxPage, taskPage + delta));
+      populateTaskList();
+    }
+
+    // Populate Task Tabs in Sidebar (paginated with stream dividers)
     function populateTaskList() {
       const listEl = document.getElementById('task-selector-list');
       listEl.innerHTML = '';
-      
-      parsedData.tasks.forEach((task, idx) => {
+
+      const total = filteredTaskIndices.length;
+      const start = taskPage * TASK_PAGE_SIZE;
+      const end = Math.min(total, start + TASK_PAGE_SIZE);
+      const maxPage = Math.max(0, Math.ceil(total / TASK_PAGE_SIZE) - 1);
+
+      document.getElementById('page-info').innerText = total === 0
+        ? 'Showing 0–0 of 0'
+        : `Showing ${(start + 1).toLocaleString()}–${end.toLocaleString()} of ${total.toLocaleString()}`;
+      document.getElementById('page-prev-btn').disabled = taskPage <= 0;
+      document.getElementById('page-next-btn').disabled = taskPage >= maxPage;
+
+      const multiStream = (parsedData.streams && parsedData.streams.length > 1);
+      let lastStream = -1;
+
+      for (let pos = start; pos < end; pos++) {
+        const idx = filteredTaskIndices[pos];
+        const task = parsedData.tasks[idx];
+        const sIdx = task.streamIndex || 0;
+
+        if (multiStream && sIdx !== lastStream) {
+          const div = document.createElement('div');
+          div.className = 'stream-divider';
+          div.innerText = `Stream #${sIdx} (start @ ${toHex(task.fileOffset - parsedData.section.offset, 6)})`;
+          listEl.appendChild(div);
+          lastStream = sIdx;
+        }
+
         const item = document.createElement('div');
         item.className = 'task-item';
+        item.dataset.taskIdx = String(idx);
         item.onclick = () => selectTask(idx);
-        if (idx === 0) item.classList.add('active');
+        if (idx === selectedTaskIdx) item.classList.add('active');
 
         const label = `Task ${task.taskIndex} [TID: ${toHex(task.header.tid, 4)}]`;
         const cycles = `Cyc: ${task.header.exe_cycles}`;
-        
+
         item.innerHTML = `
           <span class="task-title">${label}</span>
           <span class="task-meta">${cycles}</span>
         `;
         listEl.appendChild(item);
-      });
+      }
+    }
+
+    function formatAddr64(hi, lo) {
+      if (lo === undefined && hi === undefined) return "N/A";
+      const loStr = (lo >>> 0).toString(16).toUpperCase().padStart(8, "0");
+      if (hi && hi !== 0) {
+        const hiStr = (hi >>> 0).toString(16).toUpperCase().padStart(8, "0");
+        return "0x" + hiStr + loStr;
+      }
+      return "0x" + loStr;
+    }
+
+    function formatTdmaFmt(fmt, isDst) {
+      if (!fmt) return "N/A";
+      let s = `${fmt.name} (m=${fmt.mode}, mf=${fmt.memFmt}, tr=${fmt.trunc}, sh=${fmt.shift}, ilv=${fmt.interleave})`;
+      if (fmt.e4m3OverflowName) s += ` Ovf=${fmt.e4m3OverflowName}`;
+      if (isDst && fmt.zeroPad) {
+        const zp = fmt.zeroPad;
+        s += ` ZP(F=${zp.first},L=${zp.last},Lt=${zp.left},Rt=${zp.right})`;
+      }
+      return s;
     }
 
     // Select active task and update detail panes
@@ -1111,8 +1393,8 @@
       
       // Update sidebar active status
       const items = document.querySelectorAll('.task-item');
-      items.forEach((item, i) => {
-        if (i === idx) item.classList.add('active');
+      items.forEach(item => {
+        if (Number(item.dataset.taskIdx) === idx) item.classList.add('active');
         else item.classList.remove('active');
       });
 
@@ -1123,7 +1405,7 @@
       if (dec.inputDim) {
         const d = dec.inputDim;
         document.getElementById('card-in-shape').innerText = `${d.W} × ${d.H}`;
-        document.getElementById('card-in-channels').innerText = `Channels: ${d.C} ${d.D > 1 ? `(Depth: ${d.D})` : ''}`;
+        document.getElementById('card-in-channels').innerText = `Channels: ${d.C} ${d.D > 0 ? `(Depth: ${d.D})` : ''}`;
       } else {
         document.getElementById('card-in-shape').innerText = "N/A";
         document.getElementById('card-in-channels').innerText = "Channels: N/A";
@@ -1132,7 +1414,7 @@
       if (dec.outputDim) {
         const d = dec.outputDim;
         document.getElementById('card-out-shape').innerText = `${d.W} × ${d.H}`;
-        document.getElementById('card-out-channels').innerText = `Channels: ${d.C} ${d.D > 1 ? `(Depth: ${d.D})` : ''}`;
+        document.getElementById('card-out-channels').innerText = `Channels: ${d.C} ${d.D > 0 ? `(Depth: ${d.D})` : ''}`;
       } else {
         document.getElementById('card-out-shape').innerText = "N/A";
         document.getElementById('card-out-channels').innerText = "Channels: N/A";
@@ -1149,6 +1431,27 @@
         document.getElementById('val-ne-smallsrc').innerText = dec.ne.smallSrc;
         document.getElementById('val-ne-kfmt').innerText = dec.ne.kfmt || "N/A";
         document.getElementById('val-ne-pen').innerText = dec.ne.pen || "N/A";
+        document.getElementById('val-ne-pbits').innerText = dec.ne.pbits !== undefined ? dec.ne.pbits : "N/A";
+        document.getElementById('val-ne-palblksz').innerText = dec.ne.paletteBlockSize !== undefined ? dec.ne.paletteBlockSize : "N/A";
+        if (dec.ne.kernelCfg2) {
+          const kc2 = dec.ne.kernelCfg2;
+          let s = `MultiPal=${kc2.multiPaletteEn} GrpLog2=${kc2.paletteGroupSizeLog2}`;
+          if (kc2.sizeOneLutLog2 !== undefined) s += ` Sz1LutLog2=${kc2.sizeOneLutLog2}`;
+          document.getElementById('val-ne-kcfg2').innerText = s;
+        } else {
+          document.getElementById('val-ne-kcfg2').innerText = "N/A";
+        }
+        if (dec.ne.rcasConfig) {
+          const rc = dec.ne.rcasConfig;
+          document.getElementById('val-ne-rcas').innerText = `Key=0x${rc.keyMask.toString(16).padStart(2,'0')} Cmp=${rc.cmpBit} Axis=${rc.axis} Sense=${rc.senseBit} Mode=${rc.mode}`;
+        } else {
+          document.getElementById('val-ne-rcas').innerText = "N/A";
+        }
+        if (dec.ne.roundMode) {
+          document.getElementById('val-ne-roundmode').innerText = `SRMode=${dec.ne.roundMode.srMode} IntBits=${dec.ne.roundMode.srIntBits}`;
+        } else {
+          document.getElementById('val-ne-roundmode').innerText = "N/A";
+        }
         document.getElementById('val-ne-sen').innerText = dec.ne.sen || "N/A";
         document.getElementById('val-ne-reuse').innerText = dec.ne.reuse || "N/A";
         document.getElementById('val-ne-sbs').innerText = dec.ne.sbs !== undefined ? dec.ne.sbs : "N/A";
@@ -1164,6 +1467,7 @@
         document.getElementById('val-ne-doubleint8').innerText = dec.ne.doubleInt8 || "N/A";
       }
       document.getElementById('val-common-infmt').innerText = dec.inFormat || "N/A";
+      document.getElementById('val-common-src2fmt').innerText = dec.src2InFormat || "N/A";
       document.getElementById('val-common-outfmt').innerText = dec.outFormat || "N/A";
 
       // Update Task Control (Common.MacCfg) details
@@ -1174,6 +1478,19 @@
         document.getElementById('val-task-outtrans').innerText = dec.taskInfo.outTrans || "N/A";
         document.getElementById('val-task-filllowerne').innerText = dec.taskInfo.fillLowerNE || "N/A";
         document.getElementById('val-task-traceen').innerText = dec.taskInfo.traceEn || "N/A";
+        if (dec.taskInfo.neCfg) {
+          const nc = dec.taskInfo.neCfg;
+          const tail = nc.halfWUMode !== undefined ? `HalfWU=${nc.halfWUMode}` : `WUStack=${nc.wuStack}`;
+          document.getElementById('val-task-necfg').innerText = `OCG=${nc.ocgSize} Fat=${nc.fatTileEn} ${tail}`;
+        } else {
+          document.getElementById('val-task-necfg').innerText = "N/A";
+        }
+      }
+      if (dec.conv) {
+        const c = dec.conv;
+        document.getElementById('val-task-conv').innerText = `K=${c.KW}x${c.KH} S=${c.SX}x${c.SY} P=${c.PL}x${c.PT} O=${c.OX || 0}x${c.OY || 0}`;
+      } else {
+        document.getElementById('val-task-conv').innerText = "N/A";
       }
 
       // Update L2 details
@@ -1184,18 +1501,23 @@
         document.getElementById('val-l2-srcidx').innerText = dec.l2.SrcIdxBase !== undefined ? toHex(dec.l2.SrcIdxBase, 8) : "N/A";
       }
       if (dec.tileDma) {
-        document.getElementById('val-tdma-src').innerText = toHex(dec.tileDma.SrcBase, 8);
-        document.getElementById('val-tdma-dst').innerText = toHex(dec.tileDma.DstBase, 8);
+        document.getElementById('val-tdma-src').innerText = formatAddr64(dec.tileDma.SrcBaseHi, dec.tileDma.SrcBase);
+        document.getElementById('val-tdma-dst').innerText = formatAddr64(dec.tileDma.DstBaseHi, dec.tileDma.DstBase);
+        document.getElementById('val-tdma-src1fmt').innerText = formatTdmaFmt(dec.tileDma.Src1Fmt, false);
+        document.getElementById('val-tdma-src2fmt').innerText = formatTdmaFmt(dec.tileDma.Src2Fmt, false);
+        document.getElementById('val-tdma-dstfmt').innerText = formatTdmaFmt(dec.tileDma.DstFmt, true);
+      }
+      if (dec.cacheDma) {
+        const cd = dec.cacheDma;
+        document.getElementById('val-cachedma-ctrl').innerText = `En=${cd.enable} Flush=${cd.flush} Sync=${cd.taskSync} ET=0x${cd.et.toString(16)} FL=${cd.fl}`;
+      } else {
+        document.getElementById('val-cachedma-ctrl').innerText = "N/A";
       }
       if (dec.pe) {
         // Dynamically style based on PE block activity state
         const peRows = document.querySelectorAll('.pe-row');
         peRows.forEach(row => {
-          if (dec.pe.active) {
-            row.style.opacity = "1.0";
-          } else {
-            row.style.opacity = "0.4";
-          }
+          row.style.opacity = dec.pe.active ? "1.0" : "0.4";
         });
 
         document.getElementById('val-pe-mode').innerText = dec.pe.opMode;
@@ -1207,19 +1529,38 @@
         document.getElementById('val-pe-redkeep').innerText = dec.pe.redKeep || "N/A";
         document.getElementById('val-pe-src1').innerText = dec.pe.src1 !== undefined ? dec.pe.src1 : "N/A";
         document.getElementById('val-pe-src2').innerText = dec.pe.src2 !== undefined ? dec.pe.src2 : "N/A";
+        if (dec.pe.ctow !== undefined) {
+          document.getElementById('val-pe-h17cfg').innerText = `CtoW=${dec.pe.ctow} S1Idx=${dec.pe.src1Idx} S2Idx=${dec.pe.src2Idx} MaxIdx=${dec.pe.maxIdx}`;
+        } else {
+          document.getElementById('val-pe-h17cfg').innerText = "N/A";
+        }
+        const fparts = [];
+        if (dec.pe.bias !== undefined) fparts.push(`Bias=${dec.pe.bias.toPrecision(4)}`);
+        if (dec.pe.scale !== undefined) fparts.push(`Scale=${dec.pe.scale.toPrecision(4)}`);
+        if (dec.pe.preScale !== undefined) fparts.push(`Pre=${dec.pe.preScale.toPrecision(4)}`);
+        if (dec.pe.finalScale !== undefined) fparts.push(`Final=${dec.pe.finalScale.toPrecision(4)}`);
+        document.getElementById('val-pe-floats').innerText = fparts.length ? fparts.join(' ') : "N/A";
       }
 
       // Update Universal Headers Detail list
       document.getElementById('val-td-tid').innerText = toHex(task.header.tid, 4);
+      document.getElementById('val-td-stream').innerText = task.streamIndex !== undefined ? task.streamIndex : 0;
       document.getElementById('val-td-words').innerText = task.header.task_size;
+      document.getElementById('val-td-dramlog').innerText = task.header.dram_log_events !== undefined ? toHex(task.header.dram_log_events, 6) : "N/A";
+      document.getElementById('val-td-liveouts').innerText = task.header.live_outs !== undefined ? toHex(task.header.live_outs, 8) : "N/A";
       document.getElementById('val-td-tsr').innerText = task.header.tsr !== undefined ? task.header.tsr : "N/A";
       document.getElementById('val-td-tde').innerText = task.header.tde !== undefined ? task.header.tde : "N/A";
+      document.getElementById('val-td-dtid').innerText = task.header.dtid !== undefined ? toHex(task.header.dtid, 8) : "N/A";
+      document.getElementById('val-td-prefetchdma').innerText = task.header.prefetch_dma_en !== undefined ? task.header.prefetch_dma_en : "N/A";
+      document.getElementById('val-td-traceen').innerText = task.header.trace_en !== undefined ? task.header.trace_en : "N/A";
+      document.getElementById('val-td-ldtid').innerText = task.header.ldtid_rdtid_en !== undefined ? task.header.ldtid_rdtid_en : "N/A";
+      document.getElementById('val-td-publish').innerText = task.header.publish !== undefined ? task.header.publish : "N/A";
       document.getElementById('val-td-ene').innerText = task.header.ene !== undefined ? task.header.ene : "N/A";
 
       // Populate Registers Table
       populateRegistersTable(task.activeRegisters);
 
-      // Populate Hex View
+      // Populate Hex View (lazy getter computes hex only for the selected task)
       document.getElementById('hexdump-viewer').innerText = task.rawHex;
     }
 
@@ -1229,7 +1570,7 @@
       tbody.innerHTML = '';
 
       if (!registers || registers.length === 0) {
-        tbody.innerHTML = '<tr><td colspan="4" style="text-align: center; color: var(--text-muted);">No registers written in this task.</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="5" style="text-align: center; color: var(--text-muted);">No registers written in this task.</td></tr>';
         return;
       }
 
@@ -1238,11 +1579,13 @@
         tr.dataset.block = reg.block;
         tr.dataset.addr = reg.addr.toLowerCase();
         tr.dataset.val = reg.val.toLowerCase();
+        tr.dataset.name = (reg.name || '').toLowerCase();
 
         tr.innerHTML = `
           <td style="color: #60a5fa;">${reg.addr}</td>
           <td style="color: #38bdf8;">${reg.addrWord}</td>
           <td><span class="badge ${getBadgeClass(reg.block)}">${reg.block}</span></td>
+          <td style="color: #cbd5e1;">${reg.name || '—'}</td>
           <td style="color: #f472b6;">${reg.val}</td>
         `;
         tbody.appendChild(tr);
@@ -1257,6 +1600,10 @@
         case 'L2 Cache': return 'badge-secondary';
         case 'Planar Engine': return 'badge-accent';
         case 'Neural Engine': return 'badge-accent';
+        case 'TileDMA Src': return 'badge-secondary';
+        case 'TileDMA Dst': return 'badge-secondary';
+        case 'KernelDMA': return 'badge-primary';
+        case 'CacheDMA': return 'badge-warning';
         default: return '';
       }
     }
@@ -1273,7 +1620,8 @@
         const matchesSearch = 
           row.dataset.addr.includes(search) || 
           row.dataset.val.includes(search) || 
-          row.dataset.block.toLowerCase().includes(search);
+          row.dataset.block.toLowerCase().includes(search) ||
+          row.dataset.name.includes(search);
         
         const matchesBlock = (block === 'ALL' || row.dataset.block === block);
 

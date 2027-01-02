@@ -22,7 +22,7 @@ function getArchitectureName(subtype) {
     case 5: return "H14 (A15/M2)";
     case 6: return "H15 (A16/M3)";
     case 7: return "H16 (A17 Pro/M4)";
-    case 9: return "H17 (A18 Pro)";
+    case 9: return "H17 (A18 Pro/M5)";
     case 10: return "H18 (A19)";
     case 11: return "H18g (M6) / H19 (A20 Pro)";
     default: return "Unknown Subtype (" + subtype + ")";
@@ -50,6 +50,112 @@ function getKernelFmtName(kfmt) {
   return kfmtNames[kfmt] !== undefined ? kfmtNames[kfmt] : "Unknown(" + kfmt + ")";
 }
 
+// LIT:BEGIN(get_hw_tensor_format_name_v17)
+function getHwTensorFormatNameV17(mode, memFmt, trunc, shift) {
+  if (memFmt === 4) return "E4M3";
+  if (mode === 3 && memFmt === 3 && shift === 1) return "FLOAT32";
+  if (mode === 1 && memFmt === 2 && trunc === 3) return "FLOAT16";
+  if (mode === 0 && memFmt === 1) return "INT8";
+  if (mode === 0 && memFmt === 0 && shift === 0 && trunc === 0) return "UINT8";
+  if (mode === 1 && memFmt === 2 && trunc === 1 && shift === 0) return "RAW12";
+  if (mode === 1 && memFmt === 0 && trunc === 1 && shift === 1) return "Y12";
+  if (mode === 2 && memFmt === 3) return "INT16";
+  if (mode === 2 && memFmt === 0 && shift === 1) return "Packed10 (Deprecated?)";
+  if (mode === 1 && trunc === 3 && shift === 1) {
+    if (memFmt === 0) return "RAW10";
+    if (memFmt === 1) return "Y10";
+    if (memFmt === 2) return "RAW10/Y10 (Shared)";
+  }
+  return "UNKNOWN";
+}
+// LIT:END(get_hw_tensor_format_name_v17)
+
+// Decode ANE float register (full FP32 if high bits set, else 19-bit mantissa/exp shifted left 13)
+const _floatBuf = new ArrayBuffer(4);
+const _floatView = new DataView(_floatBuf);
+function decodeAneFloatReg(val) {
+  const bits = (val & 0xFFF80000) ? (val >>> 0) : (((val & 0x7FFFF) << 13) >>> 0);
+  _floatView.setUint32(0, bits, true);
+  return _floatView.getFloat32(0, true);
+}
+
+// Decode a TileDMA format word; H18/H19 moved its fields (mirrors hwx_parsing.py decode_tdma_fmt)
+function decodeTdmaFmt(w, subtype, isDst) {
+  const mode = w & 3;
+  const offsetCh = (w >>> 16) & 7;
+  let memFmt, trunc, shift, interleave, cmpVec, zeroPad, e4m3Overflow;
+  if (subtype >= 10) {
+    interleave = (w >>> 4) & 0xF;
+    memFmt = (w >>> 8) & 7;
+    trunc = (w >>> 12) & 3;
+    shift = (w >>> 15) & 1;
+    cmpVec = (w >>> 20) & 0xF;
+    zeroPad = {
+      first: (w >>> 29) & 1,
+      last: (w >>> 28) & 1,
+      left: (w >>> 30) & 1,
+      right: (w >>> 31) & 1
+    };
+    if (!isDst) {
+      e4m3Overflow = (w >>> 24) & 1; // 0=NaN, 1=Saturate
+    }
+  } else {
+    trunc = (w >>> 4) & 7;
+    shift = (w >>> 8) & (isDst ? 7 : 0xF);
+    memFmt = (w >>> 12) & 3;
+    interleave = (w >>> 24) & 0xF;
+    cmpVec = (w >>> 28) & 0xF;
+    zeroPad = {
+      first: (w >>> 21) & 1,
+      last: (w >>> 20) & 1,
+      left: 0,
+      right: 0
+    };
+  }
+  const name = getHwTensorFormatNameV17(mode, memFmt, trunc, shift);
+  const res = {
+    raw: w >>> 0,
+    mode,
+    memFmt,
+    trunc,
+    shift,
+    offsetCh,
+    interleave,
+    cmpVec,
+    name,
+    zeroPad
+  };
+  if (e4m3Overflow !== undefined) {
+    res.e4m3Overflow = e4m3Overflow;
+    res.e4m3OverflowName = e4m3Overflow ? "Saturate" : "NaN";
+  }
+  return res;
+}
+
+// Lazy raw hex formatting helper (avoids allocating huge strings upfront for large .hwx files)
+function formatRawHex(arrayBuffer, fileOffset, sizeBytes) {
+  const bytes = new Uint8Array(arrayBuffer, fileOffset, sizeBytes);
+  const parts = new Array(bytes.length);
+  for (let i = 0; i < bytes.length; i++) {
+    parts[i] = bytes[i].toString(16).padStart(2, "0").toUpperCase();
+  }
+  return parts.join(" ");
+}
+
+function attachLazyRawHex(taskObj, arrayBuffer, fileOffset, sizeBytes) {
+  let cached = null;
+  Object.defineProperty(taskObj, "rawHex", {
+    get() {
+      if (cached === null) {
+        cached = formatRawHex(arrayBuffer, fileOffset, sizeBytes);
+      }
+      return cached;
+    },
+    enumerable: true,
+    configurable: true
+  });
+}
+
 // Convert FP16 uint16 to standard FP32 float (from binary representation)
 function fp16ToFloat32(h) {
   const s = (h & 0x8000) >> 15;
@@ -66,7 +172,8 @@ function fp16ToFloat32(h) {
 }
 
 // Main parser function
-function parseHwxFile(arrayBuffer) {
+function parseHwxFile(arrayBuffer, options = {}) {
+  const maxTasks = (options && options.maxTasks > 0) ? options.maxTasks : 0;
   const view = new DataView(arrayBuffer);
   const size = arrayBuffer.byteLength;
 
@@ -97,11 +204,13 @@ function parseHwxFile(arrayBuffer) {
     flags,
     archName: getArchitectureName(cpusubtype),
     usesInstructionStream: cpusubtype >= 5,
-    usesSparse: cpusubtype >= 7
+    usesSparse: cpusubtype >= 7,
+    symbols: []
   };
 
-  // Step 2: Find __TEXT Segment and __text Section
+  // Step 2: Find __TEXT/__text section and LC_SYMTAB symbols
   let textSection = null;
+  let symtabFound = false;
   let offset = 32; // Skip mach_header_64 (32 bytes)
 
   for (let i = 0; i < ncmds; i++) {
@@ -109,7 +218,7 @@ function parseHwxFile(arrayBuffer) {
     const cmd = view.getUint32(offset, true);
     const cmdsize = view.getUint32(offset + 4, true);
 
-    if (cmd === 0x19) { // LC_SEGMENT_64
+    if (cmd === 0x19 && !textSection) { // LC_SEGMENT_64
       // Read segname (16 bytes)
       let segname = "";
       for (let j = 0; j < 16; j++) {
@@ -132,7 +241,7 @@ function parseHwxFile(arrayBuffer) {
             sectname += String.fromCharCode(charCode);
           }
 
-          if (sectname === "__text") {
+          if (sectname === "__text" || sectname === "__TEXT") {
             const sectSize = Number(view.getBigUint64(sectOffset + 40, true));
             const sectFileOffset = view.getUint32(sectOffset + 48, true);
             textSection = {
@@ -144,9 +253,33 @@ function parseHwxFile(arrayBuffer) {
           sectOffset += 80;
         }
       }
+    } else if (cmd === 0x02 && offset + 24 <= size) { // LC_SYMTAB
+      symtabFound = true;
+      const symoff = view.getUint32(offset + 8, true);
+      const nsyms = view.getUint32(offset + 12, true);
+      const stroff = view.getUint32(offset + 16, true);
+      const strsize = view.getUint32(offset + 20, true);
+      const limit = Math.min(nsyms, 256);
+      for (let k = 0; k < limit; k++) {
+        const symOff = symoff + k * 16;
+        if (symOff + 16 > size) break;
+        const nStrx = view.getUint32(symOff, true);
+        if (nStrx < strsize && stroff + nStrx < size) {
+          let end = stroff + nStrx;
+          const maxEnd = Math.min(stroff + strsize, size);
+          let name = "";
+          while (end < maxEnd) {
+            const ch = view.getUint8(end++);
+            if (ch === 0) break;
+            if (ch >= 32 && ch <= 126) name += String.fromCharCode(ch);
+          }
+          if (name.length > 0) headerInfo.symbols.push(name);
+        }
+      }
     }
     offset += cmdsize;
-    if (textSection) break;
+    if (cmdsize === 0) break;
+    if (textSection && symtabFound) break;
   }
 
   if (!textSection) {
@@ -155,18 +288,31 @@ function parseHwxFile(arrayBuffer) {
 
   // Step 3: Parse Task Descriptors
   const tasks = [];
+  const streams = [];
+  let truncated = false;
   let taskOffset = textSection.offset;
-  const sectionEnd = textSection.offset + textSection.size;
   let taskNum = 0;
 
   if (cpusubtype < 5) {
     // H13 or earlier: chains of tasks linked by next_pointer.
     let offset = 0;
     let prevNextSize = 0; // 0 at the head of a chain
+    let chainIdx = 0;
+    let currentStream = null;
     const total_len = textSection.size;
     const u32 = (at) => view.getUint32(taskOffset + at, true);
+    const scratchState = {
+      values: new Uint32Array(0x8000),
+      valid: new Uint8Array(0x8000),
+      dirty: [],
+      subtype: cpusubtype
+    };
 
     while (offset + 40 <= total_len) {
+      if (maxTasks > 0 && taskNum >= maxTasks) {
+        truncated = true;
+        break;
+      }
       const next_pointer = u32(offset + 28);
       if (next_pointer === 0 && (u32(offset + 4) & 0xFFFF) === 0 && (u32(offset + 8) & 0xFFFFFF) === 0) {
         break; // zero padding
@@ -183,13 +329,24 @@ function parseHwxFile(arrayBuffer) {
       }
       taskSizeWords = Math.min(taskSizeWords, rest);
 
-      const parsedTask = parseH13Task(view, taskOffset + offset, taskSizeWords);
+      const parsedTask = parseH13Task(view, taskOffset + offset, taskSizeWords, scratchState);
       const taskSizeInBytes = taskSizeWords * 4;
-      const taskRawBytes = new Uint8Array(arrayBuffer, taskOffset + offset, taskSizeInBytes);
+      if (!currentStream) {
+        currentStream = {
+          index: chainIdx,
+          startTaskIndex: taskNum,
+          startOffset: offset,
+          firstTid: parsedTask.header.tid,
+          taskCount: 0
+        };
+        streams.push(currentStream);
+      }
       parsedTask.taskIndex = taskNum++;
+      parsedTask.streamIndex = chainIdx;
       parsedTask.fileOffset = taskOffset + offset;
       parsedTask.sizeBytes = taskSizeInBytes;
-      parsedTask.rawHex = Array.from(taskRawBytes).map(b => b.toString(16).padStart(2, "0").toUpperCase()).join(" ");
+      currentStream.taskCount++;
+      attachLazyRawHex(parsedTask, arrayBuffer, taskOffset + offset, taskSizeInBytes);
       tasks.push(parsedTask);
       prevNextSize = parsedTask.header.next_size;
 
@@ -211,29 +368,37 @@ function parseHwxFile(arrayBuffer) {
       if (!found) break;
       offset = pos;
       prevNextSize = 0;
+      chainIdx++;
+      currentStream = null;
     }
   } else {
     // H14+ sequential tasks with 16-byte alignment
     let offset = 0;
     const total_len = textSection.size;
+    const hdrSize = (cpusubtype === 5 || cpusubtype === 6) ? 32 : 36;
+    const scratchState = {
+      values: new Uint32Array(8192),
+      valid: new Uint8Array(8192),
+      dirty: [],
+      subtype: cpusubtype
+    };
+    let streamIdx = 0;
+    let prevTid = -1;
+    let currentStream = null;
 
-    while (offset + 8 <= total_len) {
+    while (offset + hdrSize <= total_len) {
       const tid_and_size = view.getUint32(taskOffset + offset, true);
+      const tid = tid_and_size & 0xFFFF;
       const task_size = (tid_and_size >> 16) & 0x7FF;
+
       if (task_size === 0) {
         offset += 16;
         continue;
       }
-      break;
-    }
 
-    while (offset + 36 <= total_len) {
-      const tid_and_size = view.getUint32(taskOffset + offset, true);
-      const task_size = (tid_and_size >> 16) & 0x7FF;
-
-      if (task_size === 0) {
-        offset += 16;
-        continue;
+      if (maxTasks > 0 && taskNum >= maxTasks) {
+        truncated = true;
+        break;
       }
 
       const taskSizeInBytes = task_size * 4;
@@ -241,13 +406,31 @@ function parseHwxFile(arrayBuffer) {
         break;
       }
 
-      const taskRawBytes = new Uint8Array(arrayBuffer, taskOffset + offset, taskSizeInBytes);
-      const parsedTask = decodeInstructionStream(view, taskOffset + offset, task_size, cpusubtype);
-      
+      // Detect network stream boundaries when TID resets (mirrors hwx_parsing.py decode_ane_td_m4)
+      if (prevTid !== -1 && tid <= prevTid && (prevTid - tid > 10 || tid <= 1)) {
+        streamIdx++;
+        currentStream = null;
+      }
+      prevTid = tid;
+
+      if (!currentStream) {
+        currentStream = {
+          index: streamIdx,
+          startTaskIndex: taskNum,
+          startOffset: offset,
+          firstTid: tid,
+          taskCount: 0
+        };
+        streams.push(currentStream);
+      }
+
+      const parsedTask = decodeInstructionStream(view, taskOffset + offset, task_size, cpusubtype, scratchState);
       parsedTask.taskIndex = taskNum++;
+      parsedTask.streamIndex = streamIdx;
       parsedTask.fileOffset = taskOffset + offset;
       parsedTask.sizeBytes = taskSizeInBytes;
-      parsedTask.rawHex = Array.from(taskRawBytes).map(b => b.toString(16).padStart(2, "0").toUpperCase()).join(" ");
+      currentStream.taskCount++;
+      attachLazyRawHex(parsedTask, arrayBuffer, taskOffset + offset, taskSizeInBytes);
 
       tasks.push(parsedTask);
 
@@ -258,32 +441,135 @@ function parseHwxFile(arrayBuffer) {
   return {
     header: headerInfo,
     section: textSection,
-    tasks: tasks
+    tasks,
+    streams,
+    truncated
   };
 }
 
+// Helper to write a register into scratch state while tracking dirty indices
+function writeRegState(state, addr, val) {
+  if (addr < state.values.length) {
+    if (!state.valid[addr]) {
+      state.dirty.push(addr);
+      state.valid[addr] = 1;
+    }
+    state.values[addr] = val;
+  }
+}
+
+function resetRegState(state) {
+  const dirty = state.dirty;
+  for (let k = 0; k < dirty.length; k++) {
+    const r = dirty[k];
+    state.values[r] = 0;
+    state.valid[r] = 0;
+  }
+  dirty.length = 0;
+}
+
+// Reusable scratch states for lazy activeRegisters replay (constant memory)
+const _lazyStateH14 = {
+  values: new Uint32Array(8192),
+  valid: new Uint8Array(8192),
+  dirty: [],
+  subtype: 7
+};
+const _lazyStateH13 = {
+  values: new Uint32Array(0x8000),
+  valid: new Uint8Array(0x8000),
+  dirty: [],
+  subtype: 4
+};
+
+function replayH14PlusRegisters(view, taskOffset, taskSizeWords, cpusubtype, state) {
+  state.subtype = cpusubtype;
+  const hasDtid = (cpusubtype >= 7) && (((view.getUint32(taskOffset + 32, true) >> 1) & 1) === 1);
+  const startWord = (cpusubtype === 5 || cpusubtype === 6) ? 8 : (hasDtid ? 10 : 9);
+  let i = startWord;
+  while (i < taskSizeWords) {
+    const header = view.getUint32(taskOffset + i * 4, true);
+    i++;
+    const hw_addr = header & 0x7FFF;
+
+    if (((header >> 31) & 1) === 0) {
+      const count = (header >> 15) & 0x3F;
+      for (let j = 0; j <= count && i < taskSizeWords; j++) {
+        const val = view.getUint32(taskOffset + i * 4, true);
+        writeRegState(state, hw_addr + j, val);
+        i++;
+      }
+    } else {
+      const mask = (header >> 15) & 0xFFFF;
+      if (i < taskSizeWords) {
+        const val = view.getUint32(taskOffset + i * 4, true);
+        writeRegState(state, hw_addr, val);
+        i++;
+      }
+      for (let bit = 0; bit < 16 && i < taskSizeWords; bit++) {
+        if ((mask >> bit) & 1) {
+          const val = view.getUint32(taskOffset + i * 4, true);
+          writeRegState(state, hw_addr + bit + 1, val);
+          i++;
+        }
+      }
+    }
+  }
+}
+
+function replayH13Registers(view, taskOffset, taskSizeWords, state) {
+  state.subtype = 4;
+  let i = 10;
+  while (i < taskSizeWords) {
+    const hdr = view.getUint32(taskOffset + 4 * i++, true);
+    if (hdr === 0) continue;
+    const addr = (hdr & 0x3FFFFFF) >>> 2;
+    for (let j = 0; j <= (hdr >>> 26) && i < taskSizeWords; j++, i++) {
+      writeRegState(state, addr + j, view.getUint32(taskOffset + 4 * i, true));
+    }
+  }
+}
+
+function attachLazyActiveRegisters(taskObj, view, taskOffset, taskSizeWords, cpusubtype) {
+  Object.defineProperty(taskObj, "activeRegisters", {
+    get() {
+      const state = cpusubtype < 5 ? _lazyStateH13 : _lazyStateH14;
+      if (cpusubtype < 5) {
+        replayH13Registers(view, taskOffset, taskSizeWords, state);
+      } else {
+        replayH14PlusRegisters(view, taskOffset, taskSizeWords, cpusubtype, state);
+      }
+      const regs = dumpState(state);
+      resetRegState(state);
+      return regs;
+    },
+    enumerable: true,
+    configurable: true
+  });
+}
+
 // Decode H14+ task and instructions
-function decodeInstructionStream(view, taskOffset, taskSizeWords, cpusubtype) {
-  // Each task gets a fresh, zeroed register-state array -- hwx_parsing.m
-  // and hwx_parsing.py both allocate a new state per task (they do NOT
-  // carry register values over between tasks), so a task that doesn't
-  // itself write e.g. ChCfg must be treated as "not valid", not as
-  // inheriting an earlier task's value.
-  const runningState = {
+function decodeInstructionStream(view, taskOffset, taskSizeWords, cpusubtype, scratchState) {
+  // Each task starts from a fresh, zeroed register-state array (do NOT carry
+  // register values over between tasks). When scratchState is provided we
+  // reset only its dirty entries after decoding for speed on large .hwx files.
+  const runningState = scratchState || {
     values: new Uint32Array(8192),
     valid: new Uint8Array(8192),
+    dirty: [],
     subtype: cpusubtype
   };
+  runningState.subtype = cpusubtype;
 
   // Read Universal Header (32 bytes on H14/H15, 36 bytes on H16+)
   // LIT:BEGIN(td_header_h16_read)
   const tid_and_size = view.getUint32(taskOffset + 0, true);
   const exe_cycles_raw = view.getUint32(taskOffset + 4, true);
-  const log_events = view.getUint32(taskOffset + 8, true);
-  const exceptions = view.getUint32(taskOffset + 12, true);
-  const debug_log_events = view.getUint32(taskOffset + 16, true);
-  const debug_exceptions = view.getUint32(taskOffset + 20, true);
-  const dram_log_events = view.getUint32(taskOffset + 24, true);
+  const log_events = view.getUint32(taskOffset + 8, true) & 0xFFFFFF;
+  const exceptions = view.getUint32(taskOffset + 12, true) & 0xFFFFFF;
+  const debug_log_events = view.getUint32(taskOffset + 16, true) & 0xFFFFFF;
+  const debug_exceptions = view.getUint32(taskOffset + 20, true) & 0xFFFFFF;
+  const dram_log_events = view.getUint32(taskOffset + 24, true) & 0xFFFFFF;
   const live_outs = view.getUint32(taskOffset + 28, true);
   const ctrl_flags = (cpusubtype >= 7) ? view.getUint32(taskOffset + 32, true) : undefined;
 
@@ -292,55 +578,21 @@ function decodeInstructionStream(view, taskOffset, taskSizeWords, cpusubtype) {
   const exe_cycles = exe_cycles_raw & 0xFFFF;
   const tsr = (ctrl_flags !== undefined) ? (ctrl_flags & 0x1) : undefined;
   const tde = (ctrl_flags !== undefined) ? ((ctrl_flags >> 1) & 0x1) : undefined;
+  const prefetch_dma_en = (ctrl_flags !== undefined) ? ((ctrl_flags >> 3) & 0x1) : undefined;
+  const trace_en = (ctrl_flags !== undefined) ? ((ctrl_flags >> 4) & 0x1) : undefined;
+  const ldtid_rdtid_en = (ctrl_flags !== undefined) ? ((ctrl_flags >> 5) & 0x1) : undefined;
+  const publish = (ctrl_flags !== undefined) ? ((ctrl_flags >> 6) & 0x1) : undefined;
   const ene = (ctrl_flags !== undefined) ? ((ctrl_flags >> 16) & 0x7) : undefined;
+  const dtid = (tde === 1) ? view.getUint32(taskOffset + 36, true) : undefined;
   // LIT:END(td_header_h16_read)
 
-  // Starting word index for instruction stream
-  // H14 (5), H15 (6) -> word 8 (offset 0x20)
-  // H16+ (7+) -> word 9 (offset 0x24)
-  const startWord = (cpusubtype === 5 || cpusubtype === 6) ? 8 : 9;
-  let i = startWord;
-
-  // Process instructions
-  while (i < taskSizeWords) {
-    const header = view.getUint32(taskOffset + i * 4, true);
-    i++;
-    const hw_addr = header & 0x7FFF;
-
-    if (((header >> 31) & 1) === 0) {
-      // Dense Format
-      const count = (header >> 15) & 0x3F;
-      for (let j = 0; j <= count && i < taskSizeWords; j++) {
-        const val = view.getUint32(taskOffset + i * 4, true);
-        runningState.values[hw_addr + j] = val;
-        runningState.valid[hw_addr + j] = 1;
-        i++;
-      }
-    } else {
-      // Sparse Format
-      const mask = (header >> 15) & 0xFFFF;
-      if (i < taskSizeWords) {
-        const val = view.getUint32(taskOffset + i * 4, true);
-        runningState.values[hw_addr] = val;
-        runningState.valid[hw_addr] = 1;
-        i++;
-      }
-
-      for (let bit = 0; bit < 16 && i < taskSizeWords; bit++) {
-        if ((mask >> bit) & 1) {
-          const val = view.getUint32(taskOffset + i * 4, true);
-          runningState.values[hw_addr + bit + 1] = val;
-          runningState.valid[hw_addr + bit + 1] = 1;
-          i++;
-        }
-      }
-    }
-  }
+  replayH14PlusRegisters(view, taskOffset, taskSizeWords, cpusubtype, runningState);
 
   // Recover common dimensions and other parameters from decoded hardware state
   const recoveredInfo = parseStateRegisters(runningState, cpusubtype);
+  if (scratchState) resetRegState(scratchState);
 
-  return {
+  const result = {
     header: {
       tid,
       task_size,
@@ -354,38 +606,34 @@ function decodeInstructionStream(view, taskOffset, taskSizeWords, cpusubtype) {
       ctrl_flags,
       tsr,
       tde,
-      ene
+      prefetch_dma_en,
+      trace_en,
+      ldtid_rdtid_en,
+      publish,
+      ene,
+      dtid
     },
-    decodedInfo: recoveredInfo,
-    activeRegisters: dumpState(runningState)
+    decodedInfo: recoveredInfo
   };
+  attachLazyActiveRegisters(result, view, taskOffset, taskSizeWords, cpusubtype);
+  return result;
 }
 
 // Decode one H13 task: a 40-byte header followed by a register-write stream.
 // Each task starts with an empty register file.
-function parseH13Task(view, taskOffset, taskSizeWords) {
+function parseH13Task(view, taskOffset, taskSizeWords, scratchState) {
   const u32 = (at) => view.getUint32(taskOffset + at, true);
   const tid_and_flags = u32(0);
   const exe_cycles_raw = u32(4);
 
   // H13 addresses are byte addresses; KernelDMA sits at 0x1F800.
-  const state = {
+  const state = scratchState || {
     values: new Uint32Array(0x8000),
     valid: new Uint8Array(0x8000),
+    dirty: [],
     subtype: 4
   };
-  let i = 10;
-  while (i < taskSizeWords) {
-    const hdr = u32(4 * i++);
-    if (hdr === 0) continue;
-    const addr = (hdr & 0x3FFFFFF) >>> 2;
-    for (let j = 0; j <= (hdr >>> 26) && i < taskSizeWords; j++, i++) {
-      if (addr + j < state.values.length) {
-        state.values[addr + j] = u32(4 * i);
-        state.valid[addr + j] = 1;
-      }
-    }
-  }
+  replayH13Registers(view, taskOffset, taskSizeWords, state);
 
   // Field positions follow ane_hwx_regs.h's H13 structs.
   const reg = (byteBase, word) => state.values[(byteBase >> 2) + word];
@@ -401,7 +649,7 @@ function parseH13Task(view, taskOffset, taskSizeWords) {
   const peOpNames = ["Add", "Multiply", "Max", "Min", "Subtract"];
   const yesNo = (b) => b ? "YES" : "NO";
 
-  return {
+  const result = {
     header: {
       tid: tid_and_flags & 0xFFFF,
       nid: (tid_and_flags >> 16) & 0xFF,
@@ -415,12 +663,12 @@ function parseH13Task(view, taskOffset, taskSizeWords) {
       task_size: taskSizeWords
     },
     decodedInfo: {
-      inputDim: { W: indim & 0x7FFF, H: (indim >> 16) & 0x7FFF, C: reg(COMMON, 3) & 0x1FFFF },
-      outputDim: { W: outdim & 0x7FFF, H: (outdim >> 16) & 0x7FFF, C: reg(COMMON, 4) & 0x1FFFF },
+      inputDim: { W: indim & 0x7FFF, H: (indim >> 16) & 0x7FFF, C: reg(COMMON, 3) & 0x1FFFF, D: 0 },
+      outputDim: { W: outdim & 0x7FFF, H: (outdim >> 16) & 0x7FFF, C: reg(COMMON, 4) & 0x1FFFF, D: 0 },
       inFormat: has(COMMON, 2) ? getChFmtName(chcfg & 3) : "Unknown",
       outFormat: has(COMMON, 2) ? getChFmtName((chcfg >> 4) & 3) : "Unknown",
       conv: kw || kh ? { KW: kw, KH: kh, SX: (conv >> 13) & 3, SY: (conv >> 15) & 3,
-                         PL: (conv >> 17) & 0x1F, PT: (conv >> 22) & 0x1F } : null,
+                         PL: (conv >> 17) & 0x1F, PT: (conv >> 22) & 0x1F, OX: 0, OY: 0 } : null,
       l2: { Src1Base: reg(L2, 2) & 0x1FFFF0, ResBase: reg(L2, 13) & 0x1FFFF0 },
       ne: {
         activeNE: (common >> 19) & 7,
@@ -446,71 +694,189 @@ function parseH13Task(view, taskOffset, taskSizeWords) {
       tileDma: {
         // 64-byte aligned addresses: the field starts at bit 6.
         SrcBase: (reg(TSRC, 2) & 0xFFFFFFC0) >>> 0,
-        DstBase: (reg(TDST, 1) & 0xFFFFFFC0) >>> 0
+        SrcBaseHi: 0,
+        DstBase: (reg(TDST, 1) & 0xFFFFFFC0) >>> 0,
+        DstBaseHi: 0
       }
-    },
-    activeRegisters: dumpState(state)
+    }
   };
+  if (scratchState) resetRegState(scratchState);
+  attachLazyActiveRegisters(result, view, taskOffset, taskSizeWords, 4);
+  return result;
+}
+
+// Port of hwx_parsing.py's recover_dimensions_from_l2_cache(state)
+function recoverDimensionsFromL2Cache(state) {
+  const REG_L2_PACKED_CHANNELS_1 = 0x1044;
+  const REG_L2_POOL_STRIDE = 0x1045;
+  const REG_L2_OP_DISCRIMINATOR = 0x1046;
+  const REG_L2_CACHE_STRIDE = 0x1047;
+  const REG_L2_PACKED_CHANNELS_2 = 0x1053;
+  const REG_TILEDMA_SRC1_ROW_STRIDE = 0x1340 + 6;
+  const REG_TILEDMA_SRC1_PLANE_STRIDE = 0x1340 + 7;
+  const REG_TILEDMA_SRC1_FMT = 0x1340 + 26;
+  const REG_TDMA_DST_CHANNELS = 0x1442;
+
+  let inw = 0, inh = 0, inc = 0;
+
+  if (state.valid[REG_TILEDMA_SRC1_ROW_STRIDE] && state.valid[REG_TILEDMA_SRC1_FMT]) {
+    const rowStride = state.values[REG_TILEDMA_SRC1_ROW_STRIDE];
+    const fmt = state.values[REG_TILEDMA_SRC1_FMT];
+    const memFmt = (fmt >>> 12) & 3;
+    const bytesPerPixel = memFmt === 3 ? 4 : (memFmt === 2 ? 2 : 1);
+    if (rowStride > 0 && bytesPerPixel > 0) {
+      const w = Math.floor(rowStride / bytesPerPixel);
+      if (w >= 7 && w <= 4096) {
+        inw = w;
+        if (state.valid[REG_TILEDMA_SRC1_PLANE_STRIDE]) {
+          const planeStride = state.values[REG_TILEDMA_SRC1_PLANE_STRIDE];
+          if (planeStride > 0) {
+            inh = Math.floor(planeStride / rowStride);
+          }
+        }
+      }
+    }
+  }
+
+  let usePoolStride = false;
+  if (state.valid[REG_L2_OP_DISCRIMINATOR]) {
+    const opDisc = state.values[REG_L2_OP_DISCRIMINATOR];
+    if ((opDisc & 0xF0) === 0x10) usePoolStride = true;
+  } else if (state.valid[REG_L2_POOL_STRIDE] && !state.valid[REG_L2_CACHE_STRIDE]) {
+    usePoolStride = true;
+  }
+
+  if (usePoolStride && state.valid[REG_L2_POOL_STRIDE]) {
+    const candidate = Math.floor(state.values[REG_L2_POOL_STRIDE] / 4);
+    if (candidate >= 7 && candidate <= 224) {
+      inw = candidate;
+      inh = candidate;
+    }
+  }
+
+  if (inw === 0 && state.valid[REG_L2_CACHE_STRIDE]) {
+    const stride = state.values[REG_L2_CACHE_STRIDE];
+    const commonDims = [224, 112, 56, 28, 14, 7];
+    const factors = [16, 32, 64, 128, 256, 512];
+    for (let k = 0; k < commonDims.length; k++) {
+      if (stride % factors[k] === 0 && stride / factors[k] === commonDims[k]) {
+        inw = commonDims[k];
+        inh = commonDims[k];
+        break;
+      }
+    }
+    if (inw === 0) {
+      const allFactors = [4, 8, 16, 32, 64, 128];
+      for (let k = 0; k < allFactors.length; k++) {
+        const candidate = Math.floor(stride / allFactors[k]);
+        if (candidate >= 7 && candidate <= 224) {
+          inw = candidate;
+          inh = candidate;
+          break;
+        }
+      }
+    }
+  }
+
+  if (inc === 0 && state.valid[REG_L2_PACKED_CHANNELS_2]) {
+    const c = (state.values[REG_L2_PACKED_CHANNELS_2] >>> 16) & 0xFFFF;
+    if (c > 0 && c < 512) inc = c;
+  }
+  if (inc === 0 && state.valid[REG_L2_PACKED_CHANNELS_1]) {
+    const c = (state.values[REG_L2_PACKED_CHANNELS_1] >>> 16) & 0xFFFF;
+    if (c > 0 && c < 512) inc = c;
+  }
+  if (inc === 0 && state.valid[REG_TDMA_DST_CHANNELS]) {
+    const c = (state.values[REG_TDMA_DST_CHANNELS] >>> 16) & 0xFFFF;
+    if (c > 0 && c < 512) inc = c;
+  }
+
+  return { inw, inh, inc };
 }
 
 function parseStateRegisters(state, cpusubtype) {
-  let win = 0, hin = 0, cin = 0, din = 1;
-  let wout = 0, hout = 0, cout = 0, dout = 1;
+  let win = 0, hin = 0, cin = 0, din = 0;
+  let wout = 0, hout = 0, cout = 0, dout = 0;
   let inFmtName = "INT8"; // Defaults
+  let src2InFmtName = "INT8";
   let outFmtName = "INT8";
+  let commonBase = 0;
 
   // 1. Dimensions parsing
   if (cpusubtype >= 7) {
+    // First attempt dimension recovery from L2 Cache/TileDMA registers
+    const l2Rec = recoverDimensionsFromL2Cache(state);
+    if (l2Rec.inw > 0 && l2Rec.inh > 0) {
+      for (let i = 0; i < 5; i++) {
+        const tw = state.values[i + 1] & 0x1FFFF;
+        const th = state.values[i + 2] & 0x1FFFF;
+        if (tw === l2Rec.inw && th === l2Rec.inh) {
+          commonBase = i;
+          break;
+        }
+      }
+    }
+
     // H16+ Unpacked
-    win = state.values[1] & 0x1FFFF;
-    hin = state.values[2] & 0x1FFFF;
-    cin = state.values[3] & 0x1FFFF;
-    din = (state.values[4] & 0x1FFFF) || 1;
-    wout = state.values[5] & 0x1FFFF;
-    hout = state.values[6] & 0x1FFFF;
-    cout = state.values[7] & 0x1FFFF;
-    dout = (state.values[8] & 0x1FFFF) || 1;
+    win = state.values[commonBase + 1] & 0x1FFFF;
+    hin = state.values[commonBase + 2] & 0x1FFFF;
+    cin = state.values[commonBase + 3] & 0x1FFFF;
+    din = state.values[commonBase + 4] & 0x1FFFF;
+    wout = state.values[commonBase + 5] & 0x1FFFF;
+    hout = state.values[commonBase + 6] & 0x1FFFF;
+    cout = state.values[commonBase + 7] & 0x1FFFF;
+    dout = state.values[commonBase + 8] & 0x1FFFF;
 
     // Shifted-Common-block heuristic (H16 only; hwx_parsing.py's "hybrid
-    // values" path). If the dims at the base location look invalid, or
-    // ChCfg (word 0) was never written, check whether the whole Common
-    // block was shifted to word 0xa instead -- and if so, re-read ChCfg
-    // from the *shifted* location too, not just the dimensions, matching
-    // hwx_parsing.py's decode exactly.
-    let chCfgBase = 0;
+    // values" path).
+    let chCfgBase = commonBase;
     if (cpusubtype === 7 &&
         (win === 0 || win >= 65536 || hin >= 65536 || cin >= 65536 || state.values[0] === 0)) {
       const test_w = state.values[0x0b] & 0x1FFFF;
       const test_h = state.values[0x0c] & 0x1FFFF;
       const test_c = state.values[0x0d] & 0x1FFFF;
       if (test_w > 0 && test_w < 10000 && test_h <= test_w && test_h < 10000 && test_c > 0 && test_c < 10000) {
-        win = test_w;
-        hin = test_h;
-        cin = test_c;
+        commonBase = 0x0a;
         chCfgBase = 0x0a;
+        win = state.values[0x0b] & 0x1FFFF;
+        hin = state.values[0x0c] & 0x1FFFF;
+        cin = state.values[0x0d] & 0x1FFFF;
+        din = state.values[0x0e] & 0x1FFFF;
+        wout = state.values[0x0f] & 0x1FFFF;
+        hout = state.values[0x10] & 0x1FFFF;
+        cout = state.values[0x11] & 0x1FFFF;
+        dout = state.values[0x12] & 0x1FFFF;
       }
     }
 
-    // Common.ChCfg: InFmt/OutFmt/Src2InFmt. Widened from 2-bit to 3-bit
-    // starting at H18 (cpusubtype 10) to fit the new fp8/e4m3 value.
-    let inFmtVal, outFmtVal;
+    // Fallback to L2 recovery if Common dims are still missing
+    if (win === 0 && l2Rec.inw > 0) {
+      win = l2Rec.inw;
+      hin = l2Rec.inh;
+      cin = l2Rec.inc;
+    }
+
+    // Common.ChCfg: InFmt/Src2InFmt/OutFmt. Widened from 2-bit to 3-bit
+    // starting at H18 (cpusubtype 10) to fit fp8/e4m3 (4).
+    let inFmtVal, src2InFmtVal, outFmtVal;
     if (!state.valid[0]) {
-      // ChCfg word was never written for this task (many ops reuse the
-      // previous task's Common block); hwx_parsing.m/.py default to
-      // FLOAT16 (value 2) in this case rather than reading garbage/zero.
       inFmtVal = 2;
+      src2InFmtVal = 2;
       outFmtVal = 2;
     } else {
       const chCfgWord = state.values[chCfgBase];
       if (cpusubtype >= 10) {
         inFmtVal = chCfgWord & 7;
+        src2InFmtVal = (chCfgWord >> 3) & 7;
         outFmtVal = (chCfgWord >> 6) & 7;
       } else {
         inFmtVal = chCfgWord & 3;
+        src2InFmtVal = (chCfgWord >> 2) & 3;
         outFmtVal = (chCfgWord >> 4) & 3;
       }
     }
     inFmtName = getChFmtName(inFmtVal);
+    src2InFmtName = getChFmtName(src2InFmtVal);
     outFmtName = getChFmtName(outFmtVal);
   } else {
     // H14/H15 Packed
@@ -519,31 +885,34 @@ function parseStateRegisters(state, cpusubtype) {
     win = indim & 0x7FFF;
     hin = (indim >> 16) & 0x7FFF;
     cin = state.values[3] & 0x1FFFF;
+    din = state.values[1] & 0x7FFF;
     cout = state.values[4] & 0x1FFFF;
     wout = outdim & 0x7FFF;
     hout = (outdim >> 16) & 0x7FFF;
+    dout = state.values[6] & 0x7FFF;
 
     // ChCfg is word 2 and is left unwritten when every tensor is float16.
     const chCfg = state.valid[2] ? state.values[2] : 0x2A;
     inFmtName = getChFmtName(chCfg & 3);
+    src2InFmtName = getChFmtName((chCfg >> 2) & 3);
     outFmtName = getChFmtName((chCfg >> 4) & 3);
   }
 
-  // 2. Convolution Config (COMMON_CONV). Word offset 10 on H16+ (matches
-  // hwx_parsing.py's print_common_h16 conv_cfg=base+10); word offset 8 on
-  // H14/H15 (matches print_common_h14's conv=base+8). These differ --
-  // previously this always read word 8, which was wrong for H16+.
-  const conv = state.values[cpusubtype >= 7 ? 10 : 8];
+  // 2. Convolution Config (COMMON_CONV)
+  const convWordIdx = cpusubtype >= 7 ? (commonBase + 10) : 8;
+  const conv = state.values[convWordIdx];
   let convConfig = null;
-  if (conv) {
+  if (conv && state.valid[convWordIdx]) {
     const kw = conv & 0x3F;
     const kh = (conv >> 6) & 0x3F;
     const sx = (conv >> 13) & 3;
     const sy = (conv >> 15) & 3;
     const pl = (conv >> 17) & 0x1F;
     const pt = (conv >> 22) & 0x1F;
+    const ox = cpusubtype >= 7 ? ((conv >>> 28) & 3) : 0;
+    const oy = cpusubtype >= 7 ? ((conv >>> 30) & 3) : 0;
     if (kw || kh) {
-      convConfig = { KW: kw, KH: kh, SX: sx, SY: sy, PL: pl, PT: pt };
+      convConfig = { KW: kw, KH: kh, SX: sx, SY: sy, PL: pl, PT: pt, OX: ox, OY: oy };
     }
   }
 
@@ -588,8 +957,8 @@ function parseStateRegisters(state, cpusubtype) {
   let reluTypeCommon = 0, outTrans = 0, fillLowerNE = 0, traceEn = 0, wino1d = 0;
   let commonMacCfgValid = false;
   if (cpusubtype >= 7) {
-    commonMacCfgValid = state.valid[15] === 1;
-    const m = commonMacCfgValid ? state.values[15] : 0;
+    commonMacCfgValid = state.valid[commonBase + 15] === 1;
+    const m = commonMacCfgValid ? state.values[commonBase + 15] : 0;
     activeNE = (m >> 19) & 7;
     smallSrc = (m >> 2) & 3;
     taskTypeRaw = (m >> 4) & 0xF;
@@ -616,17 +985,84 @@ function parseStateRegisters(state, cpusubtype) {
   const peBase = (cpusubtype >= 6) ? 0x1140 : 0x0240;
   const pe_cfg = state.values[peBase + 0];
 
-  if (isPEActive) {
+  if (cpusubtype >= 9) {
+    // H17/H18/H19 PE layout
+    // LIT:BEGIN(pe_h17h18_op_names)
+    const peH17H18OpNames = ["None", "Add", "Mul", "Min", "Max", "5?", "6?", "7?"];
+    // LIT:END(pe_h17h18_op_names)
+    // LIT:BEGIN(get_pe_pool_mode_name_v17)
+    const poolNames = ["None", "Avg", "Max", "Min"];
+    // LIT:END(get_pe_pool_mode_name_v17)
+    // LIT:BEGIN(get_pe_condition_name_v17)
+    const condNames = ["None", "Less", "Greater", "NotEqual", "Equal", "LessEqual", "GreaterEqual", "Abs"];
+    // LIT:END(get_pe_condition_name_v17)
+    // LIT:BEGIN(get_pe_nl_mode_name_v17)
+    const nlNames = ["None", "Inv", "Rsqrt", "Sqrt"];
+    // LIT:END(get_pe_nl_mode_name_v17)
+
+    const hasCfg = state.valid[peBase] === 1;
+    const hasBias = state.valid[peBase + 1] === 1;
+    const hasScale = state.valid[peBase + 2] === 1;
+    const hasPreScale = state.valid[peBase + 4] === 1;
+    const hasFinalScale = state.valid[peBase + 5] === 1;
+    const peActive = isPEActive || hasCfg || hasBias || hasScale || hasPreScale || hasFinalScale;
+
+    if (hasCfg) {
+      const pool = pe_cfg & 3;
+      const op = (pe_cfg >> 2) & 7;
+      const lut_en = (pe_cfg >> 5) & 1;
+      const cond = (pe_cfg >> 6) & 7;
+      const red_idx = (pe_cfg >> 9) & 3;
+      const red_keep = (pe_cfg >> 11) & 1;
+      const nl = (pe_cfg >> 12) & 7;
+      const ctow = (pe_cfg >> 15) & 1;
+      const src1Idx = (pe_cfg >> 16) & 0xF;
+      const src2Idx = (pe_cfg >> 20) & 0xF;
+      const maxIdx = (pe_cfg >> 24) & 0xFF;
+      pe.poolMode = poolNames[pool] || "None";
+      pe.opMode = peH17H18OpNames[op & 7] || "None";
+      pe.lutEn = lut_en ? "YES" : "NO";
+      pe.cond = condNames[cond] || "None";
+      pe.redIdx = red_idx;
+      pe.redKeep = red_keep ? "YES" : "NO";
+      pe.nlMode = nlNames[nl] || `Raw(${nl})`;
+      pe.ctow = ctow;
+      pe.src1Idx = src1Idx;
+      pe.src2Idx = src2Idx;
+      pe.maxIdx = maxIdx;
+      pe.src1 = src1Idx;
+      pe.src2 = src2Idx;
+    } else {
+      pe.poolMode = "None";
+      pe.opMode = "None";
+      pe.lutEn = "NO";
+      pe.cond = "None";
+      pe.redIdx = 0;
+      pe.redKeep = "NO";
+      pe.nlMode = "None";
+      pe.src1 = 0;
+      pe.src2 = 0;
+    }
+    if (cpusubtype === 9) {
+      if (state.valid[peBase + 6]) {
+        const s1 = state.values[peBase + 6];
+        pe.src1Cfg = { index: (s1 >> 12) & 0xF, relu: (s1 >> 1) & 1, transpose: (s1 >> 3) & 1 };
+      }
+      if (state.valid[peBase + 8]) {
+        const s2 = state.values[peBase + 8];
+        pe.src2Cfg = { index: (s2 >> 12) & 0xF, relu: (s2 >> 1) & 1, transpose: (s2 >> 3) & 1 };
+      }
+    }
+    if (hasBias) pe.bias = decodeAneFloatReg(state.values[peBase + 1]);
+    if (hasScale) pe.scale = decodeAneFloatReg(state.values[peBase + 2]);
+    if (hasPreScale) pe.preScale = decodeAneFloatReg(state.values[peBase + 4]);
+    if (hasFinalScale) pe.finalScale = decodeAneFloatReg(state.values[peBase + 5]);
+    pe.active = peActive;
+  } else if (isPEActive) {
     const pool = pe_cfg & 3;
     const op = (pe_cfg >> 2) & 7;
     const lut_en = (pe_cfg >> 5) & 1;
     const cond = (pe_cfg >> 6) & 7;
-    // RedIdx/RedKeep/Src1/Src2 match hwx_parsing.py's print_pe_h16 bit
-    // positions exactly (red_idx uses bits [10:9], not [11:9] -- python's
-    // own inline comment flags this as a fixed-after-the-fact correction).
-    // .m/.py print these as raw ints too (get_pe_src1/src2_name_v17 exist
-    // but are unused dead code in both canonical parsers), so this stays
-    // raw here rather than resolving through a name table nothing else uses.
     const red_idx = (pe_cfg >> 9) & 3;
     const red_keep = (pe_cfg >> 11) & 1;
     const nl = (pe_cfg >> 12) & 3;
@@ -636,12 +1072,6 @@ function parseStateRegisters(state, cpusubtype) {
     // LIT:BEGIN(get_pe_pool_mode_name_v17)
     const poolNames = ["None", "Avg", "Max", "Min"];
     // LIT:END(get_pe_pool_mode_name_v17)
-    // Was ["Add", "Multiply", "Max", "Min", "Subtract", "SumSqr"] -- that's
-    // H13's *different* PE op-mode table (see parseH13Task's peOpNames,
-    // a separate register at H13_PE_BLOCK); this field (H14+ instruction
-    // stream, PE_START+0) uses .m/.py's get_pe_op_mode_name_v17 table
-    // instead. No real .hwx sample exercises op=1/4 to empirically confirm;
-    // fixed based on .m/.py/docs's 3-way agreement.
     // LIT:BEGIN(get_pe_op_mode_name_v17)
     const opNames = ["Add", "Mul", "Max", "Min", "SumSqr"];
     // LIT:END(get_pe_op_mode_name_v17)
@@ -652,13 +1082,6 @@ function parseStateRegisters(state, cpusubtype) {
     const nlNames = ["None", "Inv", "Rsqrt", "Sqrt"];
     // LIT:END(get_pe_nl_mode_name_v17)
 
-    // Matches hwx_parsing.py/.m's pool_str/op_str gating: the raw Pool/Op
-    // fields are only meaningful names for the task categories they
-    // actually apply to (taskTypeMapped 0 or 2 for pooling, 3-6 for
-    // elementwise) -- outside that range the name is forced to "None"
-    // even though the raw bits may be nonzero. Previously JS showed
-    // opNames[op]/poolNames[pool] unconditionally, so a pooling-only task
-    // could show a misleading elementwise op name (or vice versa).
     const poolNameApplies = taskTypeMapped === 0 || taskTypeMapped === 2;
     const opNameApplies = taskTypeMapped >= 3 && taskTypeMapped <= 6;
     pe.poolMode = poolNameApplies ? (poolNames[pool] || "None") : "None";
@@ -671,6 +1094,12 @@ function parseStateRegisters(state, cpusubtype) {
     pe.src1 = src1;
     pe.src2 = src2;
     pe.active = true;
+    if (cpusubtype >= 6) {
+      if (state.valid[peBase + 1]) pe.bias = decodeAneFloatReg(state.values[peBase + 1]);
+      if (state.valid[peBase + 2]) pe.scale = decodeAneFloatReg(state.values[peBase + 2]);
+      if (state.valid[peBase + 4]) pe.preScale = decodeAneFloatReg(state.values[peBase + 4]);
+      if (state.valid[peBase + 5]) pe.finalScale = decodeAneFloatReg(state.values[peBase + 5]);
+    }
   } else {
     pe.poolMode = "None";
     pe.opMode = "None";
@@ -682,14 +1111,21 @@ function parseStateRegisters(state, cpusubtype) {
     pe.src1 = 0;
     pe.src2 = 0;
     pe.active = false;
+    if (cpusubtype >= 6) {
+      if (state.valid[peBase + 1]) { pe.bias = decodeAneFloatReg(state.values[peBase + 1]); pe.active = true; }
+      if (state.valid[peBase + 2]) { pe.scale = decodeAneFloatReg(state.values[peBase + 2]); pe.active = true; }
+      if (state.valid[peBase + 4]) { pe.preScale = decodeAneFloatReg(state.values[peBase + 4]); pe.active = true; }
+      if (state.valid[peBase + 5]) { pe.finalScale = decodeAneFloatReg(state.values[peBase + 5]); pe.active = true; }
+    }
   }
 
   // 5. NE Config
   let ne = {};
   const neBase = (cpusubtype >= 6) ? 0x1240 : 0x0340;
-  const kernel_cfg = state.values[neBase + 0];
   // H19 inserts KernelCfg2 (multi-palette config) at NE word 1 (0x4904).
-  const ne_maccfg = state.values[neBase + (cpusubtype === 11 ? 2 : 1)];
+  const neShift = (cpusubtype === 11) ? 1 : 0;
+  const kernel_cfg = state.values[neBase + 0];
+  const ne_maccfg = state.values[neBase + 1 + neShift];
 
   let kfmt = 0, pen = 0, pbits = 0, sen = 0, reuse = 0, sbs = 0, asym = 0, pbs = 0, detectZeros = 0;
   if (cpusubtype >= 5) {
@@ -722,10 +1158,35 @@ function parseStateRegisters(state, cpusubtype) {
   ne.paletteBlockSize = pbs;
   ne.detectZeros = cpusubtype >= 9 ? (detectZeros ? "YES" : "NO") : "N/A";
   if (cpusubtype === 11) {
-    const w1 = state.values[neBase + 1];
-    ne.kernelCfg2 = {
-      multiPaletteEn: w1 & 1,
-      paletteGroupSizeLog2: (w1 >> 1) & 0x1F
+    const hasNeKc2 = state.valid[neBase + 1] === 1;
+    const hasKdmaKc2 = state.valid[0x1541] === 1;
+    if (hasNeKc2 || hasKdmaKc2) {
+      const w1 = hasNeKc2 ? state.values[neBase + 1] : state.values[0x1541];
+      ne.kernelCfg2 = {
+        multiPaletteEn: w1 & 1,
+        paletteGroupSizeLog2: (w1 >> 1) & 0x1F
+      };
+      if (hasKdmaKc2) {
+        ne.kernelCfg2.sizeOneLutLog2 = (state.values[0x1541] >> 6) & 0xF;
+      }
+    }
+  }
+  if (cpusubtype >= 6 && state.valid[neBase + 5 + neShift]) {
+    const rcas = state.values[neBase + 5 + neShift];
+    ne.rcasConfig = {
+      raw: rcas >>> 0,
+      keyMask: rcas & 0xFF,
+      cmpBit: (rcas >> 8) & 7,
+      axis: (rcas >> 12) & 3,
+      senseBit: (rcas >> 16) & 0xF,
+      mode: (rcas >> 20) & 1
+    };
+  }
+  if (cpusubtype >= 6 && state.valid[neBase + 6 + neShift]) {
+    const rm = state.values[neBase + 6 + neShift];
+    ne.roundMode = {
+      srMode: rm & 3,
+      srIntBits: (rm >> 4) & 0x1F
     };
   }
 
@@ -801,44 +1262,96 @@ function parseStateRegisters(state, cpusubtype) {
     taskInfo.fillLowerNE = fillLowerNE ? "YES" : "NO";
     taskInfo.traceEn = traceEn ? "YES" : "NO";
     taskInfo.wino1d = wino1d ? "YES" : "NO";
+    if (state.valid[commonBase + 16]) {
+      const neCfgWord = state.values[commonBase + 16];
+      taskInfo.neCfg = {
+        ocgSize: neCfgWord & 7,
+        fatTileEn: (neCfgWord >> 3) & 1
+      };
+      if (cpusubtype >= 10) {
+        taskInfo.neCfg.halfWUMode = (neCfgWord >> 4) & 3;
+      } else {
+        taskInfo.neCfg.wuStack = (neCfgWord >> 4) & 3;
+      }
+    }
   }
 
-  // 6. TileDMA base addresses
+  // 6. TileDMA base addresses & formats
   let tileDma = {};
   const tdmaSrcBase = (cpusubtype >= 6) ? 0x1340 : 0x0440;
   const tdmaDstBase = (cpusubtype >= 6) ? 0x1440 : 0x0540;
-  // Base address, low word. H18/H19 insert two registers before it.
+  // Base address, low/high words. H18/H19 insert two registers before them.
   const shift = cpusubtype >= 10 ? 2 : 0;
   tileDma.SrcBase = state.values[tdmaSrcBase + 4 + shift];
+  tileDma.SrcBaseHi = cpusubtype >= 6 ? state.values[tdmaSrcBase + 5 + shift] : 0;
   tileDma.DstBase = state.values[tdmaDstBase + 2 + shift];
+  tileDma.DstBaseHi = cpusubtype >= 6 ? state.values[tdmaDstBase + 3 + shift] : 0;
+
+  const src1FmtWord = (cpusubtype === 5) ? (tdmaSrcBase + 20) : (tdmaSrcBase + 26 + shift);
+  const src2FmtWord = (cpusubtype === 5) ? (tdmaSrcBase + 21) : (tdmaSrcBase + 27 + shift);
+  const dstFmtWord = (cpusubtype === 5) ? (tdmaDstBase + 8) : (tdmaDstBase + 14 + shift);
+  if (state.valid[src1FmtWord]) {
+    tileDma.Src1Fmt = decodeTdmaFmt(state.values[src1FmtWord], cpusubtype, false);
+  }
+  if (state.valid[src2FmtWord]) {
+    tileDma.Src2Fmt = decodeTdmaFmt(state.values[src2FmtWord], cpusubtype, false);
+  }
+  if (state.valid[dstFmtWord]) {
+    tileDma.DstFmt = decodeTdmaFmt(state.values[dstFmtWord], cpusubtype, true);
+  }
+
+  // 7. CacheDMA & Telemetry (0x5900 / word 0x1640 on H15+)
+  let cacheDma = null;
+  if (cpusubtype >= 6 && state.valid[0x1640]) {
+    const ctrl = state.values[0x1640];
+    cacheDma = {
+      flush: ctrl & 1,
+      enable: (ctrl >> 1) & 1,
+      taskSync: (ctrl >> 2) & 3,
+      et: (ctrl >> 4) & 0x1F,
+      fl: (ctrl >> 9) & 1,
+      thresh: (ctrl >>> 16) & 0xFFFF
+    };
+    if (state.valid[0x1641]) {
+      const pre0 = state.values[0x1641];
+      cacheDma.bwLimit = pre0 & 0x3FF;
+      cacheDma.sieve2 = (pre0 >> 16) & 0xF;
+      cacheDma.ageOut = (pre0 >> 20) & 0xF;
+    }
+    if (state.valid[0x1642]) {
+      cacheDma.sieve1 = state.values[0x1642] & 0x3FFF;
+    }
+  }
 
   return {
     inputDim: { W: win, H: hin, C: cin, D: din },
     outputDim: { W: wout, H: hout, C: cout, D: dout },
     inFormat: inFmtName,
+    src2InFormat: src2InFmtName,
     outFormat: outFmtName,
     conv: convConfig,
     l2,
     ne,
     pe,
     tileDma,
+    cacheDma,
     taskInfo
   };
 }
 
-// Convert hardware state arrays to printable registers list
+// Convert hardware state arrays to printable registers list (only dirty entries)
 function dumpState(state) {
-  const regs = [];
-  for (let r = 0; r < state.values.length; r++) {
-    if (state.valid[r]) {
-      const hwAddr = r;
-      regs.push({
-        addr: toHex(hwAddr * 4, 5), // Offset in bytes
-        addrWord: toHex(hwAddr, 4), // Word address
-        val: toHex(state.values[r], 8),
-        block: getBlockName(hwAddr, state.subtype)
-      });
-    }
+  const dirty = state.dirty.slice().sort((a, b) => a - b);
+  const regs = new Array(dirty.length);
+  for (let k = 0; k < dirty.length; k++) {
+    const hwAddr = dirty[k];
+    regs[k] = {
+      addr: toHex(hwAddr * 4, 5), // Offset in bytes
+      addrWord: toHex(hwAddr, 4), // Word address
+      val: toHex(state.values[hwAddr], 8),
+      block: getBlockName(hwAddr, state.subtype),
+      name: getRegisterName(hwAddr, state.subtype) || ""
+    };
   }
   return regs;
 }
@@ -847,15 +1360,17 @@ function dumpState(state) {
 function getBlockName(addr, subtype) {
   if (subtype >= 6) {
     // H15+ addresses
-    if (addr >= 0x0000 && addr < 0x0020) return "Common";
+    if (addr >= 0x0000 && addr < 0x0040) return "Common";
     if (addr >= 0x1040 && addr < 0x1140) return "L2 Cache";
+    if (addr === 0x1134) return "Planar Engine"; // 0x44D0 PE_IndexCfg
     if (addr >= 0x1140 && addr < 0x1240) return "Planar Engine";
     if (addr >= 0x1240 && addr < 0x1340) return "Neural Engine";
     if (addr >= 0x1340 && addr < 0x1440) return "TileDMA Src";
     if (addr >= 0x1440 && addr < 0x1540) return "TileDMA Dst";
     if (addr >= 0x1540 && addr < 0x1640) return "KernelDMA";
-  } else if (subtype === 5 || subtype === 6) {
-    // H14/H15 addresses
+    if (addr >= 0x1640 && addr < 0x1740) return "CacheDMA";
+  } else if (subtype === 5) {
+    // H14 addresses
     if (addr >= 0x0000 && addr < 0x0140) return "Common";
     if (addr >= 0x0140 && addr < 0x0240) return "L2 Cache";
     if (addr >= 0x0240 && addr < 0x0340) return "Planar Engine";
@@ -864,7 +1379,7 @@ function getBlockName(addr, subtype) {
     if (addr >= 0x0540 && addr < 0x0640) return "TileDMA Dst";
     if (addr >= 0x0640 && addr < 0x0740) return "KernelDMA";
   } else {
-    // H13 (virtual addresses)
+    // H13 (virtual word addresses)
     if (addr >= 0x0000 && addr < 0x1200) return "Common";
     if (addr >= 0x1200 && addr < 0x2200) return "L2 Cache";
     if (addr >= 0x2200 && addr < 0x3200) return "Planar Engine";
@@ -874,4 +1389,120 @@ function getBlockName(addr, subtype) {
     if (addr >= 0x7E00) return "KernelDMA";
   }
   return "Unknown Block";
+}
+
+// Register name tables (matching hwx_dump/hwx_parsing.py)
+const REG_NAMES_H13_COMMON = ["InDim","pad0","ChCfg","Cin","Cout","OutDim","pad1","ConvCfg","pad2","GroupConvCfg","TileCfg","pad3","pad4","Cfg","TaskInfo","DPE"];
+const REG_NAMES_H13_L2 = ["L2Cfg","SourceCfg","SourceBase","SourceChannelStride","SourceRowStride","pad0","pad1","pad2","pad3","pad4","pad5","pad6","ResultCfg","ResultBase","ConvResultChannelStride","ConvResultRowStride"];
+const REG_NAMES_H13_PE = ["Cfg","BiasScale","PreScale","FinalScale"];
+const REG_NAMES_H13_NE = ["KernelCfg","MacCfg","MatrixVectorBias","AccBias","PostScale"];
+const REG_NAMES_H13_TDMA_SRC = ["DMAConfig","pad0","BaseAddr","RowStride","PlaneStride","DepthStride","GroupStride","pad1","pad2","pad3","pad4","pad5","pad6","pad7","Fmt","pad8","pad9","pad10","pad11","pad12","PixelOffset0","PixelOffset1","PixelOffset2","PixelOffset3"];
+const REG_NAMES_H13_TDMA_DST = ["DMAConfig","BaseAddr","RowStride","PlaneStride","DepthStride","GroupStride","Fmt"];
+const REG_NAMES_H13_KDMA = ["Unknown","Unknown","CoeffDMAConfig","CoeffBaseAddr","CoeffBfrSize"];
+
+const REG_NAMES_H14_COMMON = ["InDim","InDepth","ChannelCfg","InChannels","OutChannels","OutDim","OutDepth","pad0","ConvCfg","ConvCfg3d","NumGroups","TileHeight","TileOverlap","NECfg","PatchCfg","NID","DPE","pad1","pad2"];
+const REG_NAMES_H14_L2 = ["Control","Src1Cfg","Src2Cfg","Src1Base","Src1ChannelStride","Src1RowStride","Src1DepthStride","Src1GroupStride","Src2Base","Src2ChannelStride","Src2RowStride","Src2DepthStride","Src2GroupStride","ResultCfg","ResultBase","ResultChannelStride","ResultRowStride","ResultDepthStride","ResultGroupStride","SrcAndResultWrapCfg","Src1WrapStart","Src2WrapStart","L2Reserved0","ResultWrapIndex","ResultWrapStartOffset"];
+const REG_NAMES_H14_PE = ["PEConfig","BiasScale","PreScale","FinalScale","Quant"];
+const REG_NAMES_H14_NE = ["KernelCfg","MacCfg","NEBias","NEPostScale","RoundModeCfg"];
+const REG_NAMES_H14_TDMA_SRC = ["Src1DMAConfig","Src2DMAConfig","Src1WrapCfg","Src2WrapCfg","Src1BaseAddr","Src1RowStride","Src1ChannelStride","Src1DepthStride","Src1GroupStride","Src2BaseAddr","Src2RowStride","Src2ChannelStride","Src2DepthStride","Src2GroupStride","Src1Fmt","Src2Fmt","Src1CacheHint2","Src2CacheHint2","Src1PixelOffsetX","Src1PixelOffsetY","Src1PixelOffsetZ","Src1PixelOffsetW","Src2PixelOffsetX","Src2PixelOffsetY","Src2PixelOffsetZ","Src2PixelOffsetW","Src1CompressedInfo","Src1CompressedSizeLo","Src1CompressedSizeHi","Src2CompressedInfo","Src2CompressedSizeLo","Src2CompressedSizeHi","Src1CropOffset","Src2CropOffset","Src1WrapDynamic","Src2WrapDynamic","Src1DependencyOffset","Src2DependencyOffset"];
+const REG_NAMES_H14_TDMA_DST = ["DstDMAConfig","DstBaseAddr","DstRowStride","DstPlaneStride","DstDepthStride","DstGroupStride","DstFmt","DstPixelOffset","DstReserved"];
+const REG_NAMES_H14_KDMA = ["MasterConfig","AlignedCoeffSizePerCh","Prefetch","Reserved0","Reserved1","Reserved2","KernelGroupStride","KernelOCGStride"];
+
+const REG_NAMES_H16_COMMON = ["ChannelCfg","InWidth","InHeight","InChannels","InDepth","OutWidth","OutHeight","OutChannels","OutDepth","NumGroups","ConvCfg","ConvCfg3d","UnicastCfg","TileHeight","TileOverlap","MacCfg","NECfg","PatchCfg","PECfg","NID","DPE","DPE0","DPE1"];
+const REG_NAMES_H16_L2 = ["L2_Control","L2_Src1Cfg","L2_Src2Cfg","L2_SrcIdxCfg","L2_Src1Base","L2_Src1CStride","L2_Src1RStride","L2_Src1DStride","L2_Src1GStride","L2_Src2Base","L2_Src2CStride","L2_Src2RStride","L2_Src2DStride","L2_Src2GStride","L2_SrcIdxBase","L2_SrcIdxCStride","L2_SrcIdxDStride","L2_SrcIdxGStride","L2_ResultCfg","L2_ResultBase","L2_ResultCStride","L2_ResultRStride","L2_ResultDStride","L2_ResultGStride","L2_Res24","L2_ResultWrapCfg","L2_Res26","L2_Res27","L2_Res28","L2_ResultWrapIdxOff","L2_Res30","L2_Result2Base","L2_Result2CStride","L2_Result2RStride","L2_Result2DStride","PEIndexCfg","L2_Res36","L2_Res37","L2_Res38","L2_ResultWrapAddr","L2_CropTex"];
+const REG_NAMES_H17_L2 = REG_NAMES_H16_L2.slice(0, 35).concat(["L2_Result2GStride","L2_Res36","L2_Res37","L2_Res38","L2_ResultWrapAddr","L2_CropTex","L2_Res41"]);
+const REG_NAMES_H18_L2 = REG_NAMES_H17_L2.slice(0, 40).concat(["L2_Res40","L2_Res41","L2_Res42"]);
+const REG_NAMES_H16_PE = ["PE_Config","PE_Bias","PE_Scale","PE_FinalScaleEpsilon","PE_PreScale","PE_FinalScale","PE_LUT1","PE_LUT2","PE_LUT3","PE_LUT4","PE_LUT5","PE_LUT6","PE_LUT7","PE_LUT8","PE_Quant","PE_Res15"];
+const REG_NAMES_H16_NE = ["KernelCfg","MacCfg","MatrixVectorBias","NEBias","PostScale","RcasConfig","RoundModeCfg","SRSeed[0]","SRSeed[1]","SRSeed[2]","SRSeed[3]","QuantZeroPoint","NE_Res12"];
+const REG_NAMES_H19_NE = ["KernelCfg","KernelCfg2","MacCfg","MatrixVectorBias","NEBias","PostScale","RcasConfig","RoundModeCfg","SRSeed[0]","SRSeed[1]","SRSeed[2]","SRSeed[3]","QuantZeroPoint","NETraceCfg"];
+const REG_NAMES_H16_CDMA = ["CacheDMAControl","CacheDMAPre0","CacheDMAPre1","CacheDMAPad3","CacheDMAPad4","CacheDMAPad5","CacheDMADsid","CacheDMAFootprint","EarlyTermArg12","CacheDMAFlushArg","EarlyTermArg34","TelemetryBackOff","CDMA_Res12","CDMA_Res13"];
+const REG_NAMES_H16_TDMA_SRC = ["Src1DMAConfig","Src2DMAConfig","Src1WrapCfg","Src2WrapCfg","Src1BaseAddrLo","Src1BaseAddrHi","Src1RowStride","Src1PlaneStride","Src2BaseAddrLo","Src1GroupStride","Src2BaseAddrHi","Src2RowStride","Src2PlaneStride","Src2GroupStride","pad_38","pad_3C","Src1MetaDataConfig","pad_44","pad_48","pad_4C","Src1MetaDataAddrLo","Src1MetaDataAddrHi","Src1MetaDataSize","Src2MetaDataConfig","Src2MetaDataAddrLo","Src2MetaDataAddrHi","Src1Fmt","Src2FmtMode","Reserved_0x4D70","Reserved_0x4D74","Src1CompressedInfo","Src1CompressedSizeLo","Src1CompressedSizeHi","Src1CropOffset","Src2CompressedInfo","Src2CompressedSizeLo","Src2CompressedSizeHi","Src2CropOffset","Reserved_0x4D98","Reserved_0x4D9C","Reserved_0x4DA0","Reserved_0x4DA4","Reserved_0x4DA8","Reserved_0x4DAC","Reserved_0x4DB0","Reserved_0x4DB4","Src1WrapDynamic","Src2WrapDynamic","Src1DependencyOffset","Src2DependencyOffset","TextureConfig","TextureIdxPermute","TextureSrcPermute","TextureBackgroundVal","TextureExtMaxDim1","TextureExtMaxDim2","TextureExtMaxDim3","TextureCropBatchSplitDim1","TextureCropDepthDim1","TextureCropBatchSplitDim2","Reserved_0x4DF0","Reserved_0x4DF4","Src1Ephemeral","Reserved_0x4DFC","Reserved_0x4E00","TextureCropCoeffVal"];
+const REG_NAMES_H19_TDMA_SRC = ["Src1DMAConfig","Src2DMAConfig","Src1WrapCfg","Src2WrapCfg","Src1DataSetId","Src2DataSetId","Src1BaseAddrLo","Src1BaseAddrHi","Src1RowStride","Src1ChannelStride","Src1DepthStride","Src1GroupStride","Src2BaseAddrLo","Src2BaseAddrHi","Src2RowStride","Src2ChannelStride","Src2DepthStride","Src2GroupStride","pad_48","pad_4C","Src1MetaDataAddrLo","Src1MetaDataAddrHi","Src1MetaDataSize","Src2MetaDataConfig","Src2MetaDataAddrLo","Src2MetaDataAddrHi","Reserved_0x4D68","Reserved_0x4D6C","Src1Fmt","Src2Fmt","Reserved_0x4D78","Reserved_0x4D7C","Src1CompressedInfo","Src1CompressedSizeLo","Src1CompressedSizeHi","Src1CropOffset","Src2CompressedInfo","Src2CompressedSizeLo","Src2CompressedSizeHi","Src2CropOffset","Reserved_0x4DA0","Reserved_0x4DA4","Reserved_0x4DA8","Reserved_0x4DAC","Src1DependencyOffset","Src2DependencyOffset","Src1WrapDynamic","Src2WrapDynamic","Src1Rdtid","Src2Rdtid","TextureConfig","TextureIdxPermute","TextureSrcPermute","TextureBackgroundVal","TextureExtMaxDim1","TextureExtMaxDim2","TextureExtMaxDim3","TextureCropBatchSplitDim1","TextureCropDepthDim1","TextureCropBatchSplitDim2","Reserved_0x4DF0","Reserved_0x4DF4","Src1Ephemeral","Reserved_0x4DFC","Reserved_0x4E00","TextureCropCoeffVal","pad_66","pad_67","pad_68","pad_69","pad_70","pad_71","pad_72","pad_73","pad_74","pad_75","pad_76","pad_77","pad_78","pad_79","pad_80","TS_Res81","TS_Res82","TileDmaSrcTraceCfg","TileDmaSrcTraceCfgLatency","TS_Res85","TS_Res86"];
+const REG_NAMES_H16_TDMA_DST = ["DstDMAConfig","pad0","DstBaseAddrLo","DstBaseAddrHi","DstRowStride","DstPlaneStride","DstDepthStride","DstGroupStride","DstInternalCfg","pad1","DstMetaDataAddrLo","DstMetaDataAddrHi","DstFmtMode","pad2","DstFmtCtrl","pad3","DstCompressedInfo","pad4","DstCompSizeLo","DstCompSizeHi","DstPixelOffset","TD_Res21","TD_Res22","TD_Res23","TD_Res24","TD_Res25","TileDmaDstTraceCfg","TileDmaDstTraceCfgLatency","TD_Res28"];
+
+function makeKdmaName(idx, subtype) {
+  if (subtype === 11) {
+    if (idx === 0) return "MasterCfg";
+    if (idx === 1) return "KernelCfg2";
+    if (idx === 2) return "AlignedCoeffSize";
+    if (idx === 3) return "Prefetch";
+    if (idx === 4) return "KernelBaseLo";
+    if (idx === 5) return "KernelBaseHi";
+    if (idx === 6) return "KernelGroupStride";
+    if (idx === 7) return "KernelOCGStride";
+    if (idx >= 8 && idx < 24) return `CoeffDMAConfig[${idx - 8}]`;
+    if (idx >= 24 && idx < 40) return `CoeffBaseAddr[${idx - 24}]`;
+    if (idx >= 40 && idx < 56) return `CoeffBfrSize[${idx - 40}]`;
+    const tail = { 56:"BiasDMAConfig",57:"BiasBaseAddr",60:"PostScaleDMAConfig",61:"PostScaleBaseAddr",64:"PaletteDMAConfig",65:"PaletteBaseAddr",68:"NLutDMAConfig",69:"NLutBaseAddr",81:"LdtidForKernelDmaSrc",82:"RdtidForKernelDmaSrc",83:"KernelDmaSrcTraceCfg",84:"KernelDmaSrcTraceCfgLatency" };
+    return tail[idx] || `KDMA_Res${idx}`;
+  }
+  if (subtype === 5) {
+    if (idx < 8) return REG_NAMES_H14_KDMA[idx];
+    if (idx >= 8 && idx < 24) return `CoeffDMAConfig${idx - 8}`;
+    if (idx >= 24 && idx < 40) return `CoeffBaseAddr${idx - 24}`;
+    if (idx >= 40 && idx < 56) return `CoeffBfrSize${idx - 40}`;
+    const tail = { 56:"BiasDMAConfig",57:"BiasBaseAddr",60:"PostScaleDMAConfig",61:"PostScaleBaseAddr",64:"SparseBlockSizeCfg" };
+    return tail[idx] || `KDMA_Res${idx}`;
+  }
+  const head = ["MasterCfg","AlignedCoeffSize","Prefetch","Res_0","Res_1","Res_2","KernelGroupStride","KernelOCGStride"];
+  if (idx < 8) return head[idx];
+  if (idx >= 8 && idx < 24) return `CoeffDMAConfig[${idx - 8}]`;
+  if (idx >= 24 && idx < 40) return `CoeffBaseAddr[${idx - 24}]`;
+  if (idx >= 40 && idx < 56) return `CoeffBfrSize[${idx - 40}]`;
+  const tail = { 56:"BiasDMAConfig",57:"BiasBaseAddr",60:"PostScaleDMAConfig",61:"PostScaleBaseAddr",64:"PaletteDMAConfig",65:"PaletteBaseAddr",68:"NLutDMAConfig",69:"NLutBaseAddr" };
+  return tail[idx] || `KDMA_Res${idx}`;
+}
+
+function getRegisterName(wordAddr, subtype) {
+  if (subtype < 5) {
+    if (wordAddr < 0x1200) return REG_NAMES_H13_COMMON[wordAddr] || "";
+    if (wordAddr >= 0x1200 && wordAddr < 0x1210) return REG_NAMES_H13_L2[wordAddr - 0x1200] || "";
+    if (wordAddr >= 0x2200 && wordAddr < 0x2204) return REG_NAMES_H13_PE[wordAddr - 0x2200] || "";
+    if (wordAddr >= 0x3200 && wordAddr < 0x3205) return REG_NAMES_H13_NE[wordAddr - 0x3200] || "";
+    if (wordAddr >= 0x4E00 && wordAddr < 0x4E18) return REG_NAMES_H13_TDMA_SRC[wordAddr - 0x4E00] || "";
+    if (wordAddr >= 0x5E00 && wordAddr < 0x5E07) return REG_NAMES_H13_TDMA_DST[wordAddr - 0x5E00] || "";
+    if (wordAddr >= 0x7E00 && wordAddr < 0x7E05) return REG_NAMES_H13_KDMA[wordAddr - 0x7E00] || "";
+    return "";
+  }
+  if (subtype === 5) {
+    if (wordAddr < REG_NAMES_H14_COMMON.length) return REG_NAMES_H14_COMMON[wordAddr];
+    if (wordAddr >= 0x0140 && wordAddr < 0x0140 + REG_NAMES_H14_L2.length) return REG_NAMES_H14_L2[wordAddr - 0x0140];
+    if (wordAddr >= 0x0240 && wordAddr < 0x0240 + REG_NAMES_H14_PE.length) return REG_NAMES_H14_PE[wordAddr - 0x0240];
+    if (wordAddr >= 0x0340 && wordAddr < 0x0340 + REG_NAMES_H14_NE.length) return REG_NAMES_H14_NE[wordAddr - 0x0340];
+    if (wordAddr >= 0x0440 && wordAddr < 0x0440 + REG_NAMES_H14_TDMA_SRC.length) return REG_NAMES_H14_TDMA_SRC[wordAddr - 0x0440];
+    if (wordAddr >= 0x0540 && wordAddr < 0x0540 + REG_NAMES_H14_TDMA_DST.length) return REG_NAMES_H14_TDMA_DST[wordAddr - 0x0540];
+    if (wordAddr >= 0x0640 && wordAddr < 0x0640 + 70) return makeKdmaName(wordAddr - 0x0640, 5);
+    return "";
+  }
+  // H15+ (subtype >= 6)
+  if (wordAddr === 0x1134) return "PE_IndexCfg";
+  if (subtype === 6) {
+    if (wordAddr < REG_NAMES_H14_COMMON.length) return REG_NAMES_H14_COMMON[wordAddr];
+    if (wordAddr >= 0x1040 && wordAddr < 0x1040 + REG_NAMES_H14_L2.length) return REG_NAMES_H14_L2[wordAddr - 0x1040];
+    if (wordAddr >= 0x1140 && wordAddr < 0x1140 + REG_NAMES_H16_PE.length) return REG_NAMES_H16_PE[wordAddr - 0x1140];
+    if (wordAddr >= 0x1240 && wordAddr < 0x1240 + REG_NAMES_H14_NE.length) return REG_NAMES_H14_NE[wordAddr - 0x1240];
+    if (wordAddr >= 0x1340 && wordAddr < 0x1340 + REG_NAMES_H14_TDMA_SRC.length) return REG_NAMES_H14_TDMA_SRC[wordAddr - 0x1340];
+    if (wordAddr >= 0x1440 && wordAddr < 0x1440 + REG_NAMES_H14_TDMA_DST.length) return REG_NAMES_H14_TDMA_DST[wordAddr - 0x1440];
+    if (wordAddr >= 0x1540 && wordAddr < 0x1540 + 72) return makeKdmaName(wordAddr - 0x1540, 6);
+    if (wordAddr >= 0x1640 && wordAddr < 0x1640 + REG_NAMES_H16_CDMA.length) return REG_NAMES_H16_CDMA[wordAddr - 0x1640];
+    return "";
+  }
+  if (wordAddr < REG_NAMES_H16_COMMON.length) return REG_NAMES_H16_COMMON[wordAddr];
+  if (wordAddr >= 0x1040 && wordAddr < 0x1080) {
+    const l2Names = subtype >= 10 ? REG_NAMES_H18_L2 : (subtype === 9 ? REG_NAMES_H17_L2 : REG_NAMES_H16_L2);
+    return l2Names[wordAddr - 0x1040] || "";
+  }
+  if (wordAddr >= 0x1140 && wordAddr < 0x1140 + REG_NAMES_H16_PE.length) return REG_NAMES_H16_PE[wordAddr - 0x1140];
+  if (wordAddr >= 0x1240 && wordAddr < 0x1260) {
+    const neNames = subtype === 11 ? REG_NAMES_H19_NE : REG_NAMES_H16_NE;
+    return neNames[wordAddr - 0x1240] || "";
+  }
+  if (wordAddr >= 0x1340 && wordAddr < 0x1400) {
+    const tsNames = subtype === 11 ? REG_NAMES_H19_TDMA_SRC : REG_NAMES_H16_TDMA_SRC;
+    return tsNames[wordAddr - 0x1340] || "";
+  }
+  if (wordAddr >= 0x1440 && wordAddr < 0x1440 + REG_NAMES_H16_TDMA_DST.length) return REG_NAMES_H16_TDMA_DST[wordAddr - 0x1440];
+  if (wordAddr >= 0x1540 && wordAddr < 0x15A0) return makeKdmaName(wordAddr - 0x1540, subtype);
+  if (wordAddr >= 0x1640 && wordAddr < 0x1640 + REG_NAMES_H16_CDMA.length) return REG_NAMES_H16_CDMA[wordAddr - 0x1640];
+  return "";
 }

@@ -158,11 +158,11 @@ if subtype >= 7:
 ```js
 const tid_and_size = view.getUint32(taskOffset + 0, true);
 const exe_cycles_raw = view.getUint32(taskOffset + 4, true);
-const log_events = view.getUint32(taskOffset + 8, true);
-const exceptions = view.getUint32(taskOffset + 12, true);
-const debug_log_events = view.getUint32(taskOffset + 16, true);
-const debug_exceptions = view.getUint32(taskOffset + 20, true);
-const dram_log_events = view.getUint32(taskOffset + 24, true);
+const log_events = view.getUint32(taskOffset + 8, true) & 0xFFFFFF;
+const exceptions = view.getUint32(taskOffset + 12, true) & 0xFFFFFF;
+const debug_log_events = view.getUint32(taskOffset + 16, true) & 0xFFFFFF;
+const debug_exceptions = view.getUint32(taskOffset + 20, true) & 0xFFFFFF;
+const dram_log_events = view.getUint32(taskOffset + 24, true) & 0xFFFFFF;
 const live_outs = view.getUint32(taskOffset + 28, true);
 const ctrl_flags = (cpusubtype >= 7) ? view.getUint32(taskOffset + 32, true) : undefined;
 
@@ -171,5 +171,10 @@ const task_size = (tid_and_size >> 16) & 0x7FF;
 const exe_cycles = exe_cycles_raw & 0xFFFF;
 const tsr = (ctrl_flags !== undefined) ? (ctrl_flags & 0x1) : undefined;
 const tde = (ctrl_flags !== undefined) ? ((ctrl_flags >> 1) & 0x1) : undefined;
+const prefetch_dma_en = (ctrl_flags !== undefined) ? ((ctrl_flags >> 3) & 0x1) : undefined;
+const trace_en = (ctrl_flags !== undefined) ? ((ctrl_flags >> 4) & 0x1) : undefined;
+const ldtid_rdtid_en = (ctrl_flags !== undefined) ? ((ctrl_flags >> 5) & 0x1) : undefined;
+const publish = (ctrl_flags !== undefined) ? ((ctrl_flags >> 6) & 0x1) : undefined;
 const ene = (ctrl_flags !== undefined) ? ((ctrl_flags >> 16) & 0x7) : undefined;
+const dtid = (tde === 1) ? view.getUint32(taskOffset + 36, true) : undefined;
 ```

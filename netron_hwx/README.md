@@ -32,11 +32,11 @@ This extension enables [Netron](https://github.com/lutzroeder/netron) to open, v
    - Generates input and output tensor shapes `[Batch/Depth, Channels, Height, Width]` and data types (`float16`, `int8`, `uint8`, `e4m3`).
 
 4. **Rich Sidebar Inspection**:
-   - **Task Summary**: Task ID (TID), size in words/bytes, and hardware execution cycles estimation.
-   - **Neural Engine (NE)**: Operation mode (`Conv`, `MatMul`, `TransposedConv`, `Bypass`, `ElemWise`, `RCAS`, etc.), Kernel Format, Kernel Mode (Unity vs Kernel), Activation / Non-linear mode (ReLU, Sigmoid, Tanh, GELU, etc.), Bias enable, Asymmetric quantization, Weight reuse, Zero detection.
-   - **Planar Engine (PE)**: Operation mode (`Add`, `Mul`, `Max`, `Min`, `SumSqr`), Pooling mode (`Avg`, `Max`), Condition, LUT enable, Reduction flags.
+   - **Task Summary**: Task ID (TID), size in words/bytes, hardware execution cycles estimation, and H14–H19 header flags (`TDE`/`DTID`, `Publish`, `PrefetchDMA`, `LdtidRdtid`, `LiveOuts`, `ENE`).
+   - **Neural Engine (NE)**: Operation mode (`Conv`, `MatMul`, `TransposedConv`, `Bypass`, `ElemWise`, `RCAS`, etc.), Kernel Format, Kernel Mode (Unity vs Kernel), `KernelCfg2` (`MultiPal`, `PalGroupLog2`, `SizeOneLutLog2`), `HalfWUMode`, `RCAS` config, Stochastic `RoundMode`, Activation / Non-linear mode (ReLU, Sigmoid, Tanh, GELU, etc.), Bias enable, Asymmetric quantization, Weight reuse, Zero detection.
+   - **Planar Engine (PE)**: Operation mode (`Add`, `Mul`, `Max`, `Min`, `SumSqr`), Pooling mode (`Avg`, `Max`), Condition, LUT enable, Reduction flags, `Scale`/`Bias`/`PreScale`/`FinalScale`.
    - **Convolution Config**: Kernel size `[KW, KH]`, Stride `[SX, SY]`, Padding `[PL, PT]`.
-   - **Memory Mapping**: TileDMA source/destination addresses and L2 cache base addresses.
+   - **Memory Mapping & DMA Flags**: TileDMA source/destination addresses, L2 cache base addresses, `L2 FIFOMode`, `DoubleRateMode`, and TileDMA `ZeroPad` / `E4M3` overflow mode.
    - **Full Register Dump**: Complete list of all active hardware registers decoded by functional block (Common, L2 Cache, Planar Engine, Neural Engine, TileDMA, KernelDMA).
 
 ---

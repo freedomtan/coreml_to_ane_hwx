@@ -32,5 +32,10 @@ jobs:
         run: |
           node --check hwx_dump_js/hwx_parser.js
           node -e 'const fs=require("fs"); const html=fs.readFileSync("hwx_dump_js/index.html","utf8"); const m=html.match(/<script>([\s\S]*?)<\/script>/); if(!m) throw new Error("no inline script"); new Function(m[1]);'
-      - name: Run synthetic H16-H19 regression tests
+      - name: Run synthetic H14-H19 regression tests
         run: python3 hwx_dump/tools/test_parsers_synthetic.py
+      - name: Check and test netron_hwx extension
+        run: |
+          node --check netron_hwx/hwx.js
+          node --check netron_hwx/test_netron_hwx.mjs
+          node netron_hwx/test_netron_hwx.mjs

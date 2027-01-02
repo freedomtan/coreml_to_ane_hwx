@@ -338,9 +338,9 @@ hwx_h18_kdma_names =
 -- | 14 entries
 hwx_h19_ne_names :: [Text]
 hwx_h19_ne_names =
-  [ "KernelCfg", "MacCfg", "MatrixVectorBias", "NEBias", "PostScale", "RcasConfig",
-    "RoundModeCfg", "SRSeed[0]", "SRSeed[1]", "SRSeed[2]", "SRSeed[3]", "QuantZeroPoint",
-    "NE_Res12", "NETraceCfg" ]
+  [ "KernelCfg", "KernelCfg2", "MacCfg", "MatrixVectorBias", "NEBias", "PostScale",
+    "RcasConfig", "RoundModeCfg", "SRSeed[0]", "SRSeed[1]", "SRSeed[2]", "SRSeed[3]",
+    "QuantZeroPoint", "NETraceCfg" ]
 
 -- | 87 entries
 hwx_h19_tdma_src_names :: [Text]
@@ -377,7 +377,7 @@ hwx_h19_tdma_dst_names =
 -- | 85 entries
 hwx_h19_kdma_names :: [Text]
 hwx_h19_kdma_names =
-  [ "MasterCfg", "AlignedCoeffSize", "Prefetch", "Res_0", "KernelBaseLo", "KernelBaseHi",
+  [ "MasterCfg", "KernelCfg2", "AlignedCoeffSize", "Prefetch", "KernelBaseLo", "KernelBaseHi",
     "KernelGroupStride", "KernelOCGStride", "CoeffDMAConfig[0]", "CoeffDMAConfig[1]",
     "CoeffDMAConfig[2]", "CoeffDMAConfig[3]", "CoeffDMAConfig[4]", "CoeffDMAConfig[5]",
     "CoeffDMAConfig[6]", "CoeffDMAConfig[7]", "CoeffDMAConfig[8]", "CoeffDMAConfig[9]",

@@ -33,7 +33,7 @@ dispatchPrinters a rf = case archSubtype a of
       , printCacheDma h16 rf
       ]
   10 -> printInserted a rf
-  11 -> printInserted a (deleteWords (blockBase a NE) 64 1 1 rf) -- H19 adds NE word 1
+  11 -> printInserted a rf
   _ -> printDense a rf
   where
     within blk ranges len = remapBlock (blockBase a blk) (blockBase h16 blk) len ranges
@@ -43,32 +43,45 @@ h16 = archOf 7
 
 -- | H18 and H19 add TileDMA registers (DataSetId at source words 4-5 and
 -- destination word 2, among them), and space the KernelDMA bias and LUT words
--- six apart, starting at word 57.
+-- six apart, starting at word 57. H19 additionally inserts KernelCfg2 at
+-- NE word 1 and KernelDMA word 1.
 printInserted :: Arch -> RegFile -> Lines
 printInserted a rf =
   concat
     [ printCommonH16 a rf
-    , printNEH16 a rf
+    , neLines
     , printPEIndex a rf
     , printPE a rf
     , printL2 a rf
     , printTileDmaSrc a (deleteWords (blockBase a TileDmaSrc) 128 4 2 rf)
     , printTileDmaDst a dstView
-    , printKernelDma a kdmaView
+    , kdmaLines
     , printCacheDma a rf
     ]
   where
+    isH19 = archSubtype a == 11
+    neBase = blockBase a NE
+    neLines
+      | isH19 =
+          printNEH16 a (deleteWords neBase 64 1 1 rf)
+            ++ onReg rf (neBase + 1) (\v -> "KernelCfg2: MultiPal=" <> sl 0 0 v <> " PalGroupLog2=" <> sl 5 1 v)
+      | otherwise = printNEH16 a rf
     dst = blockBase a TileDmaDst
     -- A third destination word is inserted before the compressed size.
     dstView = deleteWords dst 62 17 1 (deleteWords dst 64 2 2 rf)
     kdma = blockBase a KernelDma
-    kdmaView =
-      remapBlock
-        kdma
-        kdma
-        128
-        (WordRange 0 0 56 : [WordRange (57 + 6 * i) (56 + 4 * i) 2 | i <- [0 .. 3]])
-        rf
+    kdmaRanges
+      | isH19 =
+          [WordRange 0 0 1, WordRange 2 1 2, WordRange 4 4 52]
+            ++ [WordRange (57 + 6 * i) (56 + 4 * i) 2 | i <- [0 .. 3]]
+      | otherwise =
+          WordRange 0 0 56 : [WordRange (57 + 6 * i) (56 + 4 * i) 2 | i <- [0 .. 3]]
+    kdmaView = remapBlock kdma kdma 128 kdmaRanges rf
+    kdmaLines
+      | isH19 =
+          printKernelDma a kdmaView
+            ++ onReg rf (kdma + 1) (\v -> "KernelCfg2: MultiPal=" <> sl 0 0 v <> " PalGroupLog2=" <> sl 5 1 v <> " SizeOneLutLog2=" <> sl 9 6 v)
+      | otherwise = printKernelDma a kdmaView
 
 -- H14 orders most registers like H16, at other word positions ------------------
 

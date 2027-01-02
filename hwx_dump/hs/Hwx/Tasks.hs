@@ -44,6 +44,7 @@ data Task = Task
   , tDbgLogEvents :: !Word32
   , tDramLog :: !Word32
   , tCtrl :: !(Maybe Word32)
+  , tDtid :: !(Maybe Word16)
   , tRegs :: !RegFile
   }
 
@@ -106,7 +107,11 @@ walkDense arch carry cap sec = Walk tasks notes
           base = case carry of
             Fresh -> emptyRegFile
             Persist -> carried
-          regs = decodeStream (drop (taskStreamStartWord arch) (take size ws)) base
+          ctrl = if archSubtype arch >= 7 then Just (nth 8) else Nothing
+          tde = maybe False (\c -> testBit c 1) ctrl
+          startWord = taskStreamStartWord arch + (if tde then 1 else 0)
+          dtid = if tde && size >= 10 then Just (fromIntegral (nth 9 .&. 0xFFFF)) else Nothing
+          regs = decodeStream (drop startWord (take size ws)) base
           nth n = at n ws
           task =
             Task
@@ -120,7 +125,8 @@ walkDense arch carry cap sec = Walk tasks notes
               , tExceptions = nth 3 .&. 0xFFFFFF
               , tDbgLogEvents = nth 4 .&. 0xFFFFFF
               , tDramLog = nth 6 .&. 0xFFFFFF
-              , tCtrl = if archSubtype arch >= 7 then Just (nth 8) else Nothing
+              , tCtrl = ctrl
+              , tDtid = dtid
               , tRegs = regs
               }
       in ((regs, Just tid, stream'), task)

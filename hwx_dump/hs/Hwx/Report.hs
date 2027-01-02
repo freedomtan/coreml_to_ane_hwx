@@ -165,6 +165,7 @@ denseTask o arch prev t =
                   <> hexN 6 (tDbgLogEvents t) <> " DramLogEvents: 0x" <> hexN 6 (tDramLog t)
                   <> " Exceptions: 0x" <> hexN 6 (tExceptions t)
               , "        TSR: " <> int (ctrl .&. 1) <> " TDE: " <> int ((ctrl `shiftR` 1) .&. 1)
+                  <> maybe mempty (\d -> " DTID: 0x" <> hexN 4 d) (tDtid t)
               ]
             Nothing ->
               [ "      [ANE Task " <> int (tIndex t) <> " (Stream " <> int (tStream t) <> ") @ 0x" <> hx (tOffset t)

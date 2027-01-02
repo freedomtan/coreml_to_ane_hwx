@@ -272,7 +272,10 @@ printNEH16 a rf =
           "KernelCfg: Fmt=" <> kernelFmtName (fi (field 1 0 v)) <> " Pal=" <> sl 2 2 v
             <> "(" <> sl 7 4 v <> "bit) SparseEn=" <> sl 8 8 v <> " Reuse=" <> sl 10 10 v
             <> " SBS=" <> sl 23 21 v <> " Asym=" <> sl 24 24 v
-            <> (if h17Plus a then " DetectZeros=" <> sl 28 28 v else "")
+            <> (if h17Plus a
+                  then (if field 27 25 v /= 0 then " PalBlkSz=" <> sl 27 25 v else "")
+                    <> " DetectZeros=" <> sl 28 28 v
+                  else "")
       , onRegs rf (b + 1) $ \v ->
           [ ln $
               "MacCfg: Op=" <> sl 2 0 v <> " (" <> neOpName (fi (field 2 0 v)) <> ") KMode="
@@ -289,9 +292,7 @@ printNEH16 a rf =
           "RcasConfig: KeyMask=0x" <> hexN 2 (v .&. 0xFF) <> " CmpBit=" <> sl 10 8 v
             <> " Axis=" <> sl 13 12 v <> " SenseBit=" <> sl 19 16 v <> " Mode=" <> sl 20 20 v
       , onReg rf (b + 6) $ \v ->
-          if h17Plus a
-            then "RoundMode: Mode=" <> sl 3 0 v <> " Bits=" <> sl 7 4 v
-            else "RoundMode: Mode=" <> sl 1 0 v <> " Bits=" <> sl 8 4 v
+          "RoundMode: Mode=" <> sl 1 0 v <> " Bits=" <> sl 8 4 v
       , if isJust (regAt (b + 7) rf)
           then
             [ ln $
@@ -541,7 +542,7 @@ data TdmaSide = TdmaSrc | TdmaDst
 data TdmaFmt = TdmaFmt
   { tfMode, tfMemFmt, tfTrunc, tfShift :: !Word32
   , tfOffsetCh, tfInterleave, tfCmpVec :: !Word32
-  , tfZeroPadFirst, tfZeroPadLast, tfZeroPadExtra :: !Word32
+  , tfZeroPadFirst, tfZeroPadLast, tfZeroPadLeft, tfZeroPadRight :: !Word32
   }
 
 -- | H18 and H19 moved the fields.
@@ -556,9 +557,10 @@ decodeTdmaFmt a side w
         , tfShift = field 15 15 w
         , tfOffsetCh = field 18 16 w
         , tfCmpVec = field 23 20 w
-        , tfZeroPadFirst = dst (field 28 28 w)
-        , tfZeroPadLast = dst (field 29 29 w)
-        , tfZeroPadExtra = dst (field 31 30 w)
+        , tfZeroPadFirst = dst (field 29 29 w)
+        , tfZeroPadLast = dst (field 28 28 w)
+        , tfZeroPadLeft = dst (field 30 30 w)
+        , tfZeroPadRight = dst (field 31 31 w)
         }
   | otherwise =
       TdmaFmt
@@ -569,9 +571,10 @@ decodeTdmaFmt a side w
         , tfOffsetCh = field 18 16 w
         , tfInterleave = field 27 24 w
         , tfCmpVec = field 31 28 w
-        , tfZeroPadFirst = dst (field 20 20 w)
-        , tfZeroPadLast = dst (field 21 21 w)
-        , tfZeroPadExtra = 0
+        , tfZeroPadFirst = dst (field 21 21 w)
+        , tfZeroPadLast = dst (field 20 20 w)
+        , tfZeroPadLeft = 0
+        , tfZeroPadRight = 0
         }
   where
     dst v = if side == TdmaDst then v else 0
@@ -684,13 +687,15 @@ printTileDmaDst a rf =
       , onRegs rf (b + 14) $ \v ->
           let f = decodeTdmaFmt a TdmaDst v
           in [ ln ("DstFmt: " <> fmtSummary f)
-             , "                OffCh=" <> d (tfOffsetCh f) <> " ZeroPad (F=" <> d (tfZeroPadFirst f)
-                 <> ", L=" <> d (tfZeroPadLast f) <> ") Intrlv=" <> d (tfInterleave f)
-                 <> " CmpVec=" <> d (tfCmpVec f)
+             , if h18Plus a
+                 then "                OffCh=" <> d (tfOffsetCh f) <> " ZeroPad (F=" <> d (tfZeroPadFirst f)
+                        <> ", L=" <> d (tfZeroPadLast f) <> ", Left=" <> d (tfZeroPadLeft f)
+                        <> ", Right=" <> d (tfZeroPadRight f) <> ") Intrlv=" <> d (tfInterleave f)
+                        <> " CmpVec=" <> d (tfCmpVec f)
+                 else "                OffCh=" <> d (tfOffsetCh f) <> " ZeroPad (F=" <> d (tfZeroPadFirst f)
+                        <> ", L=" <> d (tfZeroPadLast f) <> ") Intrlv=" <> d (tfInterleave f)
+                        <> " CmpVec=" <> d (tfCmpVec f)
              ]
-               ++ [ "                ZeroPad bits[31:30]=" <> d (tfZeroPadExtra f)
-                  | tfZeroPadExtra f /= 0
-                  ]
       , on 16 $ \v ->
           "DstComp: En=" <> sl 0 0 v <> " ("
             <> (if field 0 0 v == 1 then "Enabled" else "Disabled") <> ") Packing=" <> sl 9 4 v
@@ -714,6 +719,7 @@ printKernelDmaH16 a = printKernelDma a {archIsa = 17, archSubtype = 7}
 
 printKernelDma :: Arch -> RegFile -> Lines
 printKernelDma a rf
+  | archSubtype a == 11 = ln "--- KernelDMASrc (0x5500) [H19] ---" : h17Style
   | archIsa a >= 20 = ln "--- KernelDMASrc (0x5500) [H18] ---" : h17Style
   | archIsa a >= 19 = h17Style
   | otherwise = h16Style

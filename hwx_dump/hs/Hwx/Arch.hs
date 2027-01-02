@@ -238,6 +238,7 @@ tensorFormatModeName = \case
 -- @(mode, mem_fmt, trunc, shift)@ fields.
 tensorFormatName :: Int -> Int -> Int -> Int -> Builder
 tensorFormatName mode memFmt trunc shift
+  | memFmt == 4 = "E4M3"
   | mode == 3 && memFmt == 3 && shift == 1 = "FLOAT32"
   | mode == 1 && memFmt == 2 && trunc == 3 = "FLOAT16"
   | mode == 0 && memFmt == 1 = "INT8"

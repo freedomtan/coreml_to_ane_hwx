@@ -249,7 +249,7 @@ This tells you exactly how many Convolutions, ReLUs, Additions, and Pooling oper
 Now we compile the platform-independent MIL representations into hardware-specific binary execution files using our `mil_to_hwx` tool.
 
 ```bash
-# Syntax: ./mil_to_hwx <model_name_prefix_in_tmp> [target_architecture]
+# Syntax: ./mil_to_hwx [-a <target_architecture>] <model_name_prefix_in_tmp>
 # Default target architecture is H16 (A17 Pro / M4)
 
 ./mil_to_hwx ResNet50
@@ -260,19 +260,19 @@ Because registers and instructions differ between Apple chips, you can specify t
 
 ```bash
 # Compile for M2 (H14)
-./mil_to_hwx ResNet50 h14
+./mil_to_hwx -a h14 ResNet50
 
 # Compile for A16 Bionic (H15)
-./mil_to_hwx ResNet50 h15
+./mil_to_hwx -a h15 ResNet50
 
 # Compile for A17 Pro / M4 (H16)
-./mil_to_hwx ResNet50 h16
+./mil_to_hwx -a h16 ResNet50
 
 # Compile for A18 / M5 (H17)
-./mil_to_hwx ResNet50 h17
+./mil_to_hwx -a h17 ResNet50
 
 # Compile for A19 (H18)
-./mil_to_hwx ResNet50 h18
+./mil_to_hwx -a h18 ResNet50
 ```
 
 The output file is written to:
@@ -304,7 +304,7 @@ Number of Load Commands: 14
 The ANE breaks the model down into **Tasks**. Let's check **Task 0**:
 ```
 [ANE Task 0 @ 0x10] (Size: 0x1ac bytes)
-  TID: 0x0000 TaskSize: 0x6b ExeCycles: 107 ENE: 5 DTID: 0x1540
+  TID: 0x0000 TaskSize: 0x6b ExeCycles: 107 ENE: 5
   --- Common (0x0000) ---
   InDim     : W=224 H=224 C=3 D=0 Type=FLOAT16
   OutDim    : W=112 H=112 C=64 D=0 Type=FLOAT16

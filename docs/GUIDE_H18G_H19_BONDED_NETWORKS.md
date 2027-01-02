@@ -194,7 +194,7 @@ Because H18g and H19 contain two distinct network graphs, `mil_to_hwx` exports *
 Output:
 ```text
       [ANE Task 0 (Stream 0) @ 0x10] (Size: 0x1a0 bytes)
-        TID: 0x0000 TaskSize: 0x68 ExeCycles: 13 ENE: 5 DTID: 0x1540
+        TID: 0x0000 TaskSize: 0x68 ExeCycles: 13 ENE: 5
         ...
       [ANE Task 803 (Stream 0) @ 0x42340] (Size: 0x198 bytes)
         TID: 0x0323 TaskSize: 0x66 ...
@@ -204,7 +204,7 @@ Output:
     ================================================================
 
       [ANE Task 804 (Stream 1) @ 0x44010] (Size: 0x1a0 bytes)
-        TID: 0x0001 TaskSize: 0x68 ExeCycles: 13 ENE: 5 DTID: 0x1540
+        TID: 0x0001 TaskSize: 0x68 ExeCycles: 13 ENE: 5
         ...
       [ANE Task 1221 (Stream 1) @ 0x66f10] (Size: 0x1d0 bytes)
         TID: 0x01a2 TaskSize: 0x74 ...
@@ -214,7 +214,7 @@ Output:
     ================================================================
 
       [ANE Task 1222 (Stream 2) @ 0x68010] (Size: 0x1a0 bytes)
-        TID: 0x0001 TaskSize: 0x68 ExeCycles: 13 ENE: 5 DTID: 0x1540
+        TID: 0x0001 TaskSize: 0x68 ExeCycles: 13 ENE: 5
         ...
       [ANE Task 1641 (Stream 2) @ 0x8b050] (Size: 0x1d8 bytes)
         TID: 0x01a4 TaskSize: 0x76 ...

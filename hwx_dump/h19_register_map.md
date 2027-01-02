@@ -128,18 +128,18 @@ Exhaustive row-by-row mapping for H19 (A20 Pro) (Instruction Set Version 24, CPU
 | HW Addr | Offset (`this`) | Register Name | Bit-Field Mapping / Description |
 | :--- | :--- | :--- | :--- |
 | **0x4900** | `+0x4fc` | **KernelCfg** | **Fmt**: 0-1, **PalettizedEn**: 2, **PalBits**: 4-7, **SparseEn**: 8, **Reuse**: 10, **SparseBinary**: 15, **Align**: 16, **BlockSize**: 21-23, **AsymQuantEn**: 24, **DetectZeros**: 28. |
-| **0x4904** | `+0x500` | **MacCfg** | **OpMode**: 0-2 (0:Conv, 1:EWSqr, 2:EWMul, 3:Pool, 4:Bypass, 5:RCAS), **KMode**: 3, **BiasEn**: 4, **PassEn**: 5, **MVBiasEn**: 6, **BinPoint**: 8-13, **PostEn**: 14, **NLMode**: 16-17, **MaxPoolEn**: 19, **ArgSel**: 20-23, **DoubleInt8En**: 26. |
-| **0x4908** | `+0x504` | **MatrixVectorBias** |  |
-| **0x490C** | `+0x508` | **NEBias** | 0-31. |
-| **0x4910** | `+0x50c` | **PostScale** | 0-31. |
-| **0x4914** | `+0x510` | **RcasConfig** |  |
-| **0x4918** | `+0x514` | **RoundModeCfg** |  |
-| **0x491C** | `+0x518` | **SRSeed[0]** |  |
-| **0x4920** | `+0x51c` | **SRSeed[1]** |  |
-| **0x4924** | `+0x520` | **SRSeed[2]** |  |
-| **0x4928** | `+0x524` | **SRSeed[3]** |  |
-| **0x492C** | `+0x528` | **QuantZeroPoint** |  |
-| **0x4930** | `+0x52c` | **NE_Res12** |  |
+| **0x4904** | `+0x500` | **NE_Res1** | Inserted on H19 (not seen written); shifts `MacCfg` and subsequent NE registers by +4 bytes vs. H18 (`ane_ne_h19_t::res_word1`). |
+| **0x4908** | `+0x504` | **MacCfg** | **OpMode**: 0-2 (0:Conv, 1:EWSqr, 2:EWMul, 3:Pool, 4:Bypass, 5:RCAS), **KMode**: 3, **BiasEn**: 4, **PassEn**: 5, **MVBiasEn**: 6, **BinPoint**: 8-13, **PostEn**: 14, **NLMode**: 16-17, **MaxPoolEn**: 19, **ArgSel**: 20-23, **DoubleInt8En**: 26. |
+| **0x490C** | `+0x508` | **MatrixVectorBias** |  |
+| **0x4910** | `+0x50c` | **NEBias** | 0-31. |
+| **0x4914** | `+0x510` | **PostScale** | 0-31. |
+| **0x4918** | `+0x514` | **RcasConfig** |  |
+| **0x491C** | `+0x518` | **RoundModeCfg** |  |
+| **0x4920** | `+0x51c` | **SRSeed[0]** |  |
+| **0x4924** | `+0x520` | **SRSeed[1]** |  |
+| **0x4928** | `+0x524` | **SRSeed[2]** |  |
+| **0x492C** | `+0x528` | **SRSeed[3]** |  |
+| **0x4930** | `+0x52c` | **QuantZeroPoint** |  |
 | **0x4934** | `+0x530` | **NETraceCfg** | NE Core Trace Configuration. |
 
 

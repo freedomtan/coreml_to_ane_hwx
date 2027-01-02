@@ -42,7 +42,8 @@ Source: `this + 0x008`
 | **0x01C** | **Header[7]** | `this + 0x024` | **NextPointer**: 0-31. |
 | **0x020** | **Header[8]** | `this + 0x028` | **RBase0**: 0-4, **RBE0**: 5, **RBase1**: 6-10, **RBE1**: 11, **WBase**: 12-16, **WBE**: 17, **TBase**: 18-22, **TBE**: 23, **ENE**: 24-27. |
 | **0x024** | **Header[9]** | `this + 0x02C` | **KBase0**: 0-4, **KBE0**: 5, **KBase1**: 6-10, **KBE1**: 11, **KBase2**: 12-16, **KBE2**: 17, **KBase3**: 18-22, **KBE3**: 23. |
-| **0x028** | **Header[10]** | `this + 0x030` | **DTID**: 0-15. |
+
+*Note: H13 headers are 40 bytes / 10 words (`Header[0..9]`, ending at `0x024`); there is no `DTID` field.*
 
 ### KernelDMASrc Block (TD 0x02C)
 Source: `this + 0x034`

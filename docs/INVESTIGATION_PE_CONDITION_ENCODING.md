@@ -335,3 +335,6 @@ exercises this specific field -- possibly something outside standard
 CNN activation fusion entirely (e.g. the TD-branching/conditional-layer
 machinery that `cond`'s own derivation chain passed through in Step 2
 above).
+
+> [!NOTE]
+> **Update (resolved later):** `PE_Config.nl` (bits `[13:12]` on H13–H16, `[14:12]` on H17–H19) was later identified via `CodegenReductionPostProcess<N>` and compiled models (`h14`–`h19`) as a **reduction post-process**, not a CNN activation: `0 = None`, `1 = Inv`, `2 = Rsqrt`, `3 = Sqrt` (observed non-zero on `inverse`, `instance_norm`, `layer_norm`, and `reduce_l2_norm`). `get_pe_nl_mode_name_v17` in [`literate/pe_naming.lit.md`](../literate/pe_naming.lit.md) and all three parsers (`hwx_parsing.m`, `hwx_parsing.py`, `hwx_parser.js`) have since been updated and wired up accordingly.

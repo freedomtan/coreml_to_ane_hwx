@@ -28,10 +28,11 @@ SetDefaultValuesToRegisters((uint *)(this + 0x3a8), 0x29, 0x4100, puVar2);
 | `+0x014` | `Exceptions` | **Exceptions**: 0-23. | Headers[3] |
 | `+0x018` | `DebugLogEvents`| **DebugLogEvents**: 0-23. | Headers[4] |
 | `+0x01c` | `DebugExceptions`| **DebugExceptions**: 0-23. | Headers[5] |
-| `+0x020` | `LiveOuts` | **LiveOuts**: 0-23. | Headers[6] |
+| `+0x020` | `DramLogEvents` | **DramLogEvents**: 0-23 (previously misidentified as `LiveOuts`). | Headers[6] |
 | `+0x024` | `UnknownFlags` | Full 32-bit flags overwrite. | Headers[7] |
 | `+0x028` | `Control Flags`| **TSR**: 0, **TDE**: 1, **Unknown**: 3, **ENE**: 16-18. | Headers[8] |
-| `+0x02c` | `DTID` | **DTID**: 0-15. | Headers[9] |
+
+*Note: H16+ headers are 36 bytes / 9 words (`Headers[0..8]`); word 9 (`0x024`) is the first instruction stream word, not `DTID`.*
 
 ## Register Offsets and Meanings
 
@@ -340,7 +341,7 @@ Reference table for `Src1Fmt` and `Src2Fmt` bitfields.
 
 | HW Addr | Offset (`this`) | Register Name | Bit-Field Mapping |
 | :--- | :--- | :--- | :--- |
-| **0x4500** | `+0x454` | **Config** | [0:1] PoolMode: 0:None, 1:Avg, 2:Max, 3:Min; [2:4] Operation: 0:Add, 1:Mul, 2:Max, 3:Min; [6:9] Condition: 0:None, 1:Abs, 2:Equal, 3:Greater, 4:GreaterEqual, 5:LessEqual, 6:Less, 7:NotEqual; [12:13] NLMode: 0:None, 1:ReLU, 2:Clamp, 3:Abs; [16] Src1Sel: 0:PrimarySource, 1:TextureSource; [18:19] Src2Sel: 0:PrimarySource, 1:TextureSource, 2:L2Source, 3:RegSource |
+| **0x4500** | `+0x454` | **Config** | [0:1] PoolMode: 0:None, 1:Avg, 2:Max, 3:Min; [2:4] Operation: 0:Add, 1:Mul, 2:Max, 3:Min; [6:9] Condition: 0:None, 1:Abs, 2:Equal, 3:Greater, 4:GreaterEqual, 5:LessEqual, 6:Less, 7:NotEqual; [12:13] NLMode (Reduction Post-Process): 0:None, 1:Inv, 2:Rsqrt, 3:Sqrt; [16] Src1Sel: 0:PrimarySource, 1:TextureSource; [18:19] Src2Sel: 0:PrimarySource, 1:TextureSource, 2:L2Source, 3:RegSource |
 | **0x4504** | `+0x458` | **Bias** | 19-bit Floating Point (F19) bias value. |
 | **0x4508** | `+0x45c` | **Scale** | 19-bit Floating Point (F19) scale value. |
 | **0x450c** | `+0x460` | **FinalScaleEpsilon** | 19-bit Floating Point (F19) epsilon value. |

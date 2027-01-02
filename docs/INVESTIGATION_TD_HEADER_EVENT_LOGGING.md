@@ -66,7 +66,7 @@ This visitor unmasks events:
 
 ---
 
-## 3. The Complete H16+ Task Descriptor Header (40 Bytes / 10 Words)
+## 3. The Complete H16+ Task Descriptor Header (36 Bytes / 9 Words)
 
 | Word | Byte Offset | Field Name | Width | Semantics |
 | :--- | :--- | :--- | :--- | :--- |
@@ -87,8 +87,9 @@ This visitor unmasks events:
 | | `0x01b` | `pad_lo` | 8 bits | Alignment padding |
 | **7** | `0x01c` | `unknown_flags` | 32 bits | Reserved hardware control flags |
 | **8** | `0x020` | `ctrl_flags` | 32 bits | Control flags: `tsr` (bit 0), `tde` (bit 1), `pad` (bit 2), `unknown` (bit 3), `pad0` (bits 4-15), `ene` (bits 16-18), `pad1` (bits 19-31) |
-| **9** | `0x024` | `dtid` | 16 bits | Dependent Task ID (H16+ cross-task barrier synchronization) |
-| | `0x026` | `pad8` | 16 bits | Alignment padding |
+
+> [!NOTE]
+> Earlier revisions listed a 40-byte header with a `dtid` field at Word 9 (`0x024`). Verification against compiled `.hwx` binaries showed that Word 9 (`0x024`) on H16+ is the **first instruction stream word**, not a header field. H16+ headers are 36 bytes / 9 words (`Header[0..8]`), and H14/H15 headers are 32 bytes / 8 words (`Header[0..7]`, ending before `ctrl_flags`). See [`literate/td_header.lit.md`](../literate/td_header.lit.md) and [`GUIDE_ANE_HWX_FORMAT.md`](GUIDE_ANE_HWX_FORMAT.md) §3.
 
 ---
 

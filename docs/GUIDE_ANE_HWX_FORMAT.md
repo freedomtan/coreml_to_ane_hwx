@@ -168,8 +168,9 @@ If your parser reads Word 0 of a task block and finds `task_size === 0`, it mean
 
 ### 1. H14+ Task Descriptor Header (32, 36, or 40 bytes)
 The header size depends on the hardware generation and `ctrl_flags.tde`:
-* **H14 / H15**: 32 bytes (8 words, `Header[0..7]`). The instruction stream starts at **word 8**. There is no `ctrl_flags` word.
-* **H16+ (`tde == 0`)**: 36 bytes (9 words, `Header[0..8]`). `Header[8]` is `ctrl_flags`; the instruction stream starts at **word 9**.
+* **H14 / H15 (`tde == 0`)**: 32 bytes (8 words, `Header[0..7]`, where `Header[6]` is `live_outs` and `Header[7]` is `ctrl_flags`). The instruction stream starts at **word 8**.
+* **H14 / H15 (`tde == 1`)**: 36 bytes (9 words, `Header[0..8]`). `ZinAneTd<11u>::SetField` writes `tde` (`TdField 5`) into `Header[7]` bit 1 and the 16-bit `dtid` (`TdField 50`) into `Header[8]` (`0x020`); the instruction stream starts at **word 9**. (`SetLdtid` and `SetLdtidForKernelDmaSrc` are `ZinAssertImpl` reject stubs on H14/H15/H16 and first become real at H19 `v24`.)
+* **H16+ (`tde == 0`)**: 36 bytes (9 words, `Header[0..8]`, where `Header[6]` is `dram_log_events`, `Header[7]` is `live_outs`, and `Header[8]` is `ctrl_flags`). The instruction stream starts at **word 9**.
 * **H16+ (`tde == 1`)**: 40 bytes (10 words, `Header[0..9]`). `Header[9]` (`0x024`) holds the optional 16-bit `dtid` (Dependent Task ID, `[15:0]`); the instruction stream starts at **word 10** (`0x028`).
 
 > [!IMPORTANT]

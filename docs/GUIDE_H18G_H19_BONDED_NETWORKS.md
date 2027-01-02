@@ -222,7 +222,30 @@ Output:
 
 ---
 
-## 8. Summary Comparison Table
+## 8. Bonded vs. Nonbonded Cross-Engine Synchronization (M6 H18g)
+
+In an M6 H18g bonded binary (`/tmp/m6/pkg/binary_0.hwx`: **1,734,204 tasks** across **324 streams = 108 functions × 3 streams**), the 3-stream triplet (`streamIdx % 3`) uses completely distinct synchronization primitives for bonded (`ANE 0` / `ANE 1`) vs. nonbonded (`ANE 0` only) execution:
+
+| Stream Role (`streamIdx % 3`) | Streams | Total Tasks | `TDE=1` | `Publish=1` | `Src1Rdtid` | `Src2Rdtid` | `KDMA Ldtid` | `KDMA Rdtid` | `DoubleRate=1` (Src1) | `FIFOMode=1` (L2) |
+|:---|:---:|:---:|:---:|:---:|:---:|:---:|:---:|:---:|:---:|:---:|
+| **`0` — Bonded ANE 0** | 108 | 497,370 | 0 | 105,738 | 57,224 | 14,043 | 65,472 | 29,520 | 57,009 | 10,362 |
+| **`1` — Bonded ANE 1** | 108 | 434,970 | 0 | 104,492 | 63,142 | 9,382 | 37,632 | 57,360 | 54,428 | 6,030 |
+| **`2` — Nonbonded ANE 0** | 108 | 801,864 | 130,944 | 0 | 0 | 0 | 0 | 0 | 15,903 | 28 |
+
+Key architectural observations from `ANECompiler` (`ZinAneTd<24u>`) and the M6 binary:
+
+1. **Cross-engine sync replaces intra-stream `TDE`/`DTID`**: Bonded streams (`% 3 == 0, 1`) never set `TDE=1` (`0` tasks); instead, they coordinate `ANE 0` and `ANE 1` via `Header[8]` bit 6 (`SetPublishBit`, `Publish=1`) and per-DMA `LDTID`/`RDTID` registers:
+   - `TileDMASrc1Rdtid` (`0x4DC0`, `SetRdtidForTileDmaSrc1`) and `TileDMASrc2Rdtid` (`0x4DC4`, `SetRdtidForTileDmaSrc2`)
+   - `KernelDmaLdtid` (`0x5644`, `SetLdtidForKernelDmaSrc`) and `KernelDmaRdtid` (`0x5648`, `SetRdtidForKernelDmaSrc`)
+   Conversely, nonbonded streams (`% 3 == 2`) never use `Publish` or `LDTID`/`RDTID` (`0` tasks) and rely on `TDE=1` + `Header[9]` `DTID` (`130,944` tasks).
+2. **Producer/consumer mirroring across ANE 0 and ANE 1**: Bonded pairs mirror their KernelDMA `LDTID`/`RDTID` counts (for example, Stream 18 ANE 0 has `kLdt=896, kRdt=448`, while Stream 19 ANE 1 has `kLdt=448, kRdt=896`).
+3. **Per-DMA vs. header-level `LDTID`/`RDTID`**: Header-level `SetLdtid` / `SetRdtidOnHeader` (`Header[8]` bit 5, `LdtidRdtid=1`) appears on `0` tasks in M6; all cross-engine task IDs are emitted through the per-DMA registers (`0x4DC0`, `0x4DC4`, `0x5644`, `0x5648`).
+4. **Stream termination & `LiveOuts`**: `Header[8]` bit 3 (`TdField 41`, `PrefetchDMA=1`) is set exclusively on the final task of all `324 / 324` streams (`preAtFirst=0, preAtLast=324, preMid=0`), and `Header[7]` (`live_outs`, `TdField 50`) is zeroed on stream-final tasks.
+5. **`DoubleRateMode` lockstep**: `L2_Src1Cfg`/`L2_Src2Cfg` bit 31 and `TileDMASrc1/2DMAConfig` bit 31 (`DoubleRate=1`) are always set in 1:1 lockstep (`127,340` Src1 and `28,408` Src2 across all 324 streams).
+
+---
+
+## 9. Summary Comparison Table
 
 | Feature | H14 – H18 (M2–M5, A15–A19) | H18g / H19 (M6, A20 Pro) |
 |:---|:---|:---|

@@ -6,7 +6,7 @@ This document unifies the definition and decoding of the **H16+ Task Descriptor 
 
 Every task descriptor in an ANE Mach-O `.hwx` binary begins with a fixed header parsed by the hardware sequencer and `AppleH16ANEInterface.kext` / `AppleH17ANE.kext`.
 
-On H16+ (Apple M4, A18 Pro, and newer architectures), the header occupies **36 bytes (9 32-bit words)** when `ctrl_flags.tde == 0`, or **40 bytes (10 words)** when `ctrl_flags.tde == 1` (carrying an optional 16-bit `dtid` at `Header[9]`). On H14/H15, it occupies **32 bytes (8 words, stopping before `ctrl_flags`)**:
+On H16+ (Apple M4, A18 Pro, and newer architectures), the header occupies **36 bytes (9 32-bit words)** when `ctrl_flags.tde == 0`, or **40 bytes (10 words)** when `ctrl_flags.tde == 1` (carrying an optional 16-bit `dtid` at `Header[9]`). On H14 (`ZinAneTd<11u>`) and H15 (`ZinAneTd<8u>`), `dram_log_events` is absent: `Header[6]` (`0x018`) holds `live_outs`, `Header[7]` (`0x01c`) holds `ctrl_flags` (`tsr`, `tde` via `TdField 5`), and `Header[8]` (`0x020`) holds the optional 16-bit `dtid` (`TdField 50`) when `tde == 1` — so H14/H15 headers are **32 bytes (8 words)** when `tde == 0`, or **36 bytes (9 words)** when `tde == 1`:
 
 1. **`Header[0]` (0x000)**: `tid` (16b), `task_size` (11b), `pad0` (5b)
 2. **`Header[1]` (0x004)**: `exe_cycles` (16b), `pad1` (16b)
@@ -16,8 +16,16 @@ On H16+ (Apple M4, A18 Pro, and newer architectures), the header occupies **36 b
 6. **`Header[5]` (0x014)**: `debug_exceptions` (24b) — debug exceptions reporting mask
 7. **`Header[6]` (0x018)**: `dram_log_events` (24b, H16+ only) — dynamic DRAM event ring buffer flush mask (on H14/H15, which omit `dram_log_events`, word 6 holds `live_outs`)
 8. **`Header[7]` (0x01c)**: `live_outs` (32b, H16+ only) — `mir_info.live_outs` written via `TdField 50` (on H14/H15, word 7 holds `ctrl_flags`)
-9. **`Header[8]` (0x020)**: `ctrl_flags` (32b, H16+ only) — execution control (`tsr:1`, `tde:1` Task Dependency Enable, `prefetch_dma_en:1` at bit 3, `trace_en:1` at bit 4 on H17+, `ldtid_rdtid_en:1` at bit 5 on H19, `publish:1` at bit 6 on H19, `ene:3` at bits 16-18)
+9. **`Header[8]` (0x020)**: `ctrl_flags` (32b, H16+ only) — execution control (`tsr:1`, `tde:1` Task Dependency Enable, `prefetch_dma_en:1` at bit 3, `trace_en:1` at bit 4 on H17+, `ldtid_rdtid_en:1` at bit 5 on H19, `publish:1` at bit 6 on H19, `ene:3` at bits 16-18; on H14/H15 when `tde == 1`, word 8 holds `dtid`)
 10. **`Header[9]` (0x024, optional on H16+ when `tde == 1`)**: `dtid` (16-bit `[15:0]`, Dependent Task ID; upper 16 bits are zero across all 130,944 `TDE=1` tasks in an M6 H18g `.hwx` binary). When `tde == 0`, the header is 36 bytes (9 words) and the instruction stream starts at word 9; when `tde == 1`, the header is 40 bytes (10 words) and the instruction stream starts at word 10 (`0x028`).
+
+### `SetLdtid` / `SetRdtid` Generation Availability (`ANECompiler`)
+
+| Method / Field | H14 (`v11`) | H15 (`v8`) | H16 (`v17`) | H19 (`v24`) |
+|:---|:---|:---|:---|:---|
+| `TDE` / `DTID` (`ctrl_flags.tde`, `dtid`) | Conditional (`Header[7]`/`[8]`, 32/36 B) | Conditional (`Header[7]`/`[8]`, 32/36 B) | Conditional (`Header[8]`/`[9]`, 36/40 B) | Conditional (`Header[8]`/`[9]`, 36/40 B) |
+| `SetLdtid` (`Header[8]` bit 5, `[x0,#0x30]`) | `ZinAssertImpl` stub | `ZinAssertImpl` stub | `ZinAssertImpl` stub | Real |
+| `SetLdtidForKernelDmaSrc` (`0x5644`) | `ZinAssertImpl` stub | `ZinAssertImpl` stub | `ZinAssertImpl` stub | Real |
 
 Earlier revisions unconditionally listed a 40-byte header with `dtid` at `Header[9]` (`0x024`), which dropped the first instruction word on standalone models where `tde == 0`. Verified against both 70 standalone `.hwx` files (`tde == 0`, stream at word 9) and an M6 H18g `.hwx` binary (`130,944` `tde == 1` tasks out of `1,734,204`, all with `dtid` at word 9 and stream at word 10), `Header[9]` is **conditionally present iff `ctrl_flags.tde == 1`**.
 

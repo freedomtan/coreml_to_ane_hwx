@@ -284,7 +284,7 @@ function decodeInstructionStream(view, taskOffset, taskSizeWords, cpusubtype) {
   const debug_log_events = view.getUint32(taskOffset + 16, true);
   const debug_exceptions = view.getUint32(taskOffset + 20, true);
   const dram_log_events = view.getUint32(taskOffset + 24, true);
-  const unknown_flags = view.getUint32(taskOffset + 28, true);
+  const live_outs = view.getUint32(taskOffset + 28, true);
   const ctrl_flags = (cpusubtype >= 7) ? view.getUint32(taskOffset + 32, true) : undefined;
 
   const tid = tid_and_size & 0xFFFF;
@@ -350,7 +350,7 @@ function decodeInstructionStream(view, taskOffset, taskSizeWords, cpusubtype) {
       debug_log_events,
       debug_exceptions,
       dram_log_events,
-      unknown_flags,
+      live_outs,
       ctrl_flags,
       tsr,
       tde,

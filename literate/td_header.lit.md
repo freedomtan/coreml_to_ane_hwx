@@ -14,9 +14,9 @@ On H16+ (Apple M4, A18 Pro, and newer architectures), the header occupies **36 b
 4. **`Header[3]` (0x00c)**: `exceptions` (24b) — hardware exceptions reporting mask
 5. **`Header[4]` (0x010)**: `debug_log_events` (24b) — debug event logging mask (`|= 0x7E` stamped by `_ANEMachoPatcher`)
 6. **`Header[5]` (0x014)**: `debug_exceptions` (24b) — debug exceptions reporting mask
-7. **`Header[6]` (0x018)**: `dram_log_events` (24b) — dynamic DRAM event ring buffer flush mask (previously misidentified as `live_outs`)
-8. **`Header[7]` (0x01c)**: `unknown_flags` (32b) — reserved hardware control flags
-9. **`Header[8]` (0x020)**: `ctrl_flags` (32b, H16+ only) — execution control (`tsr:1`, `tde:1`, `ene:3` at bits 16-18)
+7. **`Header[6]` (0x018)**: `dram_log_events` (24b, H16+ only) — dynamic DRAM event ring buffer flush mask (on H14/H15, which omit `dram_log_events`, word 6 holds `live_outs`)
+8. **`Header[7]` (0x01c)**: `live_outs` (32b, H16+ only) — `mir_info.live_outs` written via `TdField 50` (on H14/H15, word 7 holds `ctrl_flags`)
+9. **`Header[8]` (0x020)**: `ctrl_flags` (32b, H16+ only) — execution control (`tsr:1`, `tde:1`, `prefetch_dma_en:1` at bit 3, `trace_en:1` at bit 4 on H17+, `ldtid_rdtid_en:1` at bit 5 on H19, `publish:1` at bit 6 on H19, `ene:3` at bits 16-18)
 
 Earlier revisions listed a 40-byte header with a `dtid` field at `Header[9]` (`0x024`). Verified against 70 real `.hwx` files, word 9 (`0x024`) on H16+ and word 8 (`0x020`) on H14/H15 are the **first word of the instruction stream**, not header fields.
 
@@ -44,15 +44,18 @@ typedef struct __attribute__((packed)) {
   uint32_t pad5 : 8;
   uint32_t dram_log_events : 24;   // 0x018 (Header[6] 0-23, hw.td_header6.dram_log_events)
   uint32_t pad_lo : 8;
-  uint32_t unknown_flags;  // 0x01c (Header[7])
+  uint32_t live_outs;  // 0x01c (Header[7], mir_info.live_outs via TdField 50)
   struct {
-    uint32_t tsr : 1;      // 0x020 bit 0
-    uint32_t tde : 1;      // 0x020 bit 1
-    uint32_t pad : 1;      // 0x020 bit 2
-    uint32_t unknown : 1;  // 0x020 bit 3
-    uint32_t pad0 : 12;    // 0x020 bits 4-15
-    uint32_t ene : 3;      // 0x020 bits 16-18
-    uint32_t pad1 : 13;    // 0x020 bits 19-31
+    uint32_t tsr : 1;              // 0x020 bit 0
+    uint32_t tde : 1;              // 0x020 bit 1
+    uint32_t pad : 1;              // 0x020 bit 2
+    uint32_t prefetch_dma_en : 1;  // 0x020 bit 3 (H15+: CacheDMA prefetch enable)
+    uint32_t trace_en : 1;         // 0x020 bit 4 (H17+: SetTdHeaderPerfTraceEn)
+    uint32_t ldtid_rdtid_en : 1;   // 0x020 bit 5 (H19: SetLdtid / SetRdtidOnHeader)
+    uint32_t publish : 1;          // 0x020 bit 6 (H19: SetPublishBit)
+    uint32_t pad0 : 9;             // 0x020 bits 7-15
+    uint32_t ene : 3;              // 0x020 bits 16-18
+    uint32_t pad1 : 13;            // 0x020 bits 19-31
   } ctrl_flags;            // 0x020 (Header[8], H16+ only; H14/H15 ends at 0x01c / 32 B)
 } ane_header_h16_t;        // 36 bytes (0x24); word 9 (0x024) is the first instruction word
 ```
@@ -79,15 +82,18 @@ typedef struct __attribute__((packed)) {
     uint32_t pad5 : 8;
     uint32_t dram_log_events : 24;   // DRAM event ring buffer mask (0x018 Header[6])
     uint32_t pad_lo : 8;
-    uint32_t unknown_flags;   // Reserved hardware flags (0x01c Header[7])
+    uint32_t live_outs;       // mir_info.live_outs via TdField 50 (0x01c Header[7])
     struct {
-        uint32_t tsr : 1;      // Task Status Register Enable (0x020 bit 0)
-        uint32_t tde : 1;      // Task Debug Enable (0x020 bit 1)
-        uint32_t pad : 1;      // 0x020 bit 2
-        uint32_t unknown : 1;  // 0x020 bit 3
-        uint32_t pad0 : 12;    // 0x020 bits 4-15
-        uint32_t ene : 3;      // Execution Node Enables (0x020 bits 16-18)
-        uint32_t pad1 : 13;    // 0x020 bits 19-31
+        uint32_t tsr : 1;             // Task Status Register Enable (0x020 bit 0)
+        uint32_t tde : 1;             // Task Debug Enable (0x020 bit 1)
+        uint32_t pad : 1;             // 0x020 bit 2
+        uint32_t prefetch_dma_en : 1; // CacheDMA prefetch enable (0x020 bit 3, H15+)
+        uint32_t trace_en : 1;        // Perf trace enable (0x020 bit 4, H17+)
+        uint32_t ldtid_rdtid_en : 1;  // LDTID/RDTID enable (0x020 bit 5, H19)
+        uint32_t publish : 1;         // Publish bit (0x020 bit 6, H19)
+        uint32_t pad0 : 9;            // 0x020 bits 7-15
+        uint32_t ene : 3;             // Execution Node Enables (0x020 bits 16-18)
+        uint32_t pad1 : 13;           // 0x020 bits 19-31
     } ctrl_flags;             // 0x020 Header[8] (H16+ only; H14/H15 ends at 0x01c / 32 B)
 } ane_header_h16_t;           // 36 bytes (0x24); word 9 (0x024) is the first instruction word
 ```
@@ -157,7 +163,7 @@ const exceptions = view.getUint32(taskOffset + 12, true);
 const debug_log_events = view.getUint32(taskOffset + 16, true);
 const debug_exceptions = view.getUint32(taskOffset + 20, true);
 const dram_log_events = view.getUint32(taskOffset + 24, true);
-const unknown_flags = view.getUint32(taskOffset + 28, true);
+const live_outs = view.getUint32(taskOffset + 28, true);
 const ctrl_flags = (cpusubtype >= 7) ? view.getUint32(taskOffset + 32, true) : undefined;
 
 const tid = tid_and_size & 0xFFFF;

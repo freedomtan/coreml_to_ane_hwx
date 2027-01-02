@@ -166,15 +166,18 @@ typedef struct __attribute__((packed)) {
   uint32_t pad5 : 8;
   uint32_t dram_log_events : 24;   // 0x018 (Header[6] 0-23, hw.td_header6.dram_log_events)
   uint32_t pad_lo : 8;
-  uint32_t unknown_flags;  // 0x01c (Header[7])
+  uint32_t live_outs;  // 0x01c (Header[7], mir_info.live_outs via TdField 50)
   struct {
-    uint32_t tsr : 1;      // 0x020 bit 0
-    uint32_t tde : 1;      // 0x020 bit 1
-    uint32_t pad : 1;      // 0x020 bit 2
-    uint32_t unknown : 1;  // 0x020 bit 3
-    uint32_t pad0 : 12;    // 0x020 bits 4-15
-    uint32_t ene : 3;      // 0x020 bits 16-18
-    uint32_t pad1 : 13;    // 0x020 bits 19-31
+    uint32_t tsr : 1;              // 0x020 bit 0
+    uint32_t tde : 1;              // 0x020 bit 1
+    uint32_t pad : 1;              // 0x020 bit 2
+    uint32_t prefetch_dma_en : 1;  // 0x020 bit 3 (H15+: CacheDMA prefetch enable)
+    uint32_t trace_en : 1;         // 0x020 bit 4 (H17+: SetTdHeaderPerfTraceEn)
+    uint32_t ldtid_rdtid_en : 1;   // 0x020 bit 5 (H19: SetLdtid / SetRdtidOnHeader)
+    uint32_t publish : 1;          // 0x020 bit 6 (H19: SetPublishBit)
+    uint32_t pad0 : 9;             // 0x020 bits 7-15
+    uint32_t ene : 3;              // 0x020 bits 16-18
+    uint32_t pad1 : 13;            // 0x020 bits 19-31
   } ctrl_flags;            // 0x020 (Header[8], H16+ only; H14/H15 ends at 0x01c / 32 B)
 } ane_header_h16_t;        // 36 bytes (0x24); word 9 (0x024) is the first instruction word
 // LIT:END(ane_header_h16)
@@ -810,8 +813,8 @@ typedef struct {
     uint32_t pad3 : 2;
     uint32_t offset_ch : 3;  // [18:16]
     uint32_t pad4 : 1;
-    uint32_t zero_pad_first : 1;  // [20]
-    uint32_t zero_pad_last : 1;   // [21]
+    uint32_t zero_pad_last : 1;   // [20] active-low (1=off)
+    uint32_t zero_pad_first : 1;  // [21] active-low (1=off)
     uint32_t pad5 : 2;
     uint32_t interleave : 4;  // [27:24]
     uint32_t cmp_vec : 4;     // [31:28]

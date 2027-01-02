@@ -690,6 +690,8 @@ def get_hw_tensor_format_mode_name(mode):
 
 # LIT:BEGIN(get_hw_tensor_format_name_v17)
 def get_hw_tensor_format_name_v17(mode, mem_fmt, trunc, shift):
+    if mem_fmt == 4:
+        return "E4M3"
     if mode == 3 and mem_fmt == 3 and shift == 1:
         return "FLOAT32"
     if mode == 1 and mem_fmt == 2 and trunc == 3:
@@ -1851,11 +1853,11 @@ def decode_tdma_fmt(w, subtype, is_dst):
     if subtype in (10, 11):
         interleave, mem_fmt = (w >> 4) & 0xF, (w >> 8) & 7
         trunc, shift, cmp_vec = (w >> 12) & 3, (w >> 15) & 1, (w >> 20) & 0xF
-        zero_pad = ((w >> 28) & 1, (w >> 29) & 1, (w >> 30) & 3)
+        zero_pad = ((w >> 29) & 1, (w >> 28) & 1, (w >> 30) & 1, (w >> 31) & 1)
     else:
         trunc, shift = (w >> 4) & 7, (w >> 8) & (7 if is_dst else 0xF)
         mem_fmt, interleave, cmp_vec = (w >> 12) & 3, (w >> 24) & 0xF, (w >> 28) & 0xF
-        zero_pad = ((w >> 20) & 1, (w >> 21) & 1, 0)
+        zero_pad = ((w >> 21) & 1, (w >> 20) & 1, 0, 0)
     return mode, mem_fmt, trunc, shift, offset_ch, interleave, cmp_vec, zero_pad
 
 def print_tiledmasrc_h16(state):
@@ -2013,12 +2015,13 @@ def print_tiledmadst_h16(state):
     if state.valid[base + 14]: # DstFmt (word 14)
         mode, mem_fmt, trunc, shift, offset_ch, interleave, cmp_vec, zero_pad = decode_tdma_fmt(
             state.values[base + 14], state.subtype, True)
-        zero_pad_first, zero_pad_last, zero_pad_extra = zero_pad
+        zero_pad_first, zero_pad_last, zero_pad_left, zero_pad_right = zero_pad
         fmt_str = get_hw_tensor_format_name_v17(mode, mem_fmt, trunc, shift)
         print(f"        DstFmt: Mode={mode} MemFmt={mem_fmt} Trunc={trunc} Shift={shift} -> {fmt_str}")
-        print(f"                OffCh={offset_ch} ZeroPad (F={zero_pad_first}, L={zero_pad_last}) Intrlv={interleave} CmpVec={cmp_vec}")
-        if zero_pad_extra:
-            print(f"                ZeroPad bits[31:30]={zero_pad_extra}")
+        if state.subtype in (10, 11):
+            print(f"                OffCh={offset_ch} ZeroPad (F={zero_pad_first}, L={zero_pad_last}, Left={zero_pad_left}, Right={zero_pad_right}) Intrlv={interleave} CmpVec={cmp_vec}")
+        else:
+            print(f"                OffCh={offset_ch} ZeroPad (F={zero_pad_first}, L={zero_pad_last}) Intrlv={interleave} CmpVec={cmp_vec}")
         
     if state.valid[base + 16]: # DstComp (word 16)
         cval = state.values[base + 16]
@@ -2602,7 +2605,7 @@ def decode_ane_td_m4(section_data, subtype, dump_reg_blocks, dump_json):
     # Header size: 32 bytes (0x20) on H14/H15, 36 bytes (0x24) on H16+
     # Fields: tid(2B), task_size_n_flags(2B), exe_cycles(2B), pad1(2B),
     # log_events(4B), exceptions(4B), debug_log_events(4B), debug_exceptions(4B),
-    # dram_log_events(4B), unknown_flags(4B)[, ctrl_flags(4B) on H16+]
+    # dram_log_events(4B), live_outs(4B)[, ctrl_flags(4B) on H16+]
     hdr_size = 32 if subtype in (5, 6) else 36
     while offset + hdr_size <= total_len:
         # LIT:BEGIN(td_header_h16_unpack)

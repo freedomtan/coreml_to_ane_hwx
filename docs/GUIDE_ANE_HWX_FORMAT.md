@@ -193,15 +193,18 @@ typedef struct __attribute__((packed)) {
     uint32_t pad5 : 8;
     uint32_t dram_log_events : 24;   // DRAM event ring buffer mask (0x018 Header[6])
     uint32_t pad_lo : 8;
-    uint32_t unknown_flags;   // Reserved hardware flags (0x01c Header[7])
+    uint32_t live_outs;       // mir_info.live_outs via TdField 50 (0x01c Header[7])
     struct {
-        uint32_t tsr : 1;      // Task Status Register Enable (0x020 bit 0)
-        uint32_t tde : 1;      // Task Debug Enable (0x020 bit 1)
-        uint32_t pad : 1;      // 0x020 bit 2
-        uint32_t unknown : 1;  // 0x020 bit 3
-        uint32_t pad0 : 12;    // 0x020 bits 4-15
-        uint32_t ene : 3;      // Execution Node Enables (0x020 bits 16-18)
-        uint32_t pad1 : 13;    // 0x020 bits 19-31
+        uint32_t tsr : 1;             // Task Status Register Enable (0x020 bit 0)
+        uint32_t tde : 1;             // Task Debug Enable (0x020 bit 1)
+        uint32_t pad : 1;             // 0x020 bit 2
+        uint32_t prefetch_dma_en : 1; // CacheDMA prefetch enable (0x020 bit 3, H15+)
+        uint32_t trace_en : 1;        // Perf trace enable (0x020 bit 4, H17+)
+        uint32_t ldtid_rdtid_en : 1;  // LDTID/RDTID enable (0x020 bit 5, H19)
+        uint32_t publish : 1;         // Publish bit (0x020 bit 6, H19)
+        uint32_t pad0 : 9;            // 0x020 bits 7-15
+        uint32_t ene : 3;             // Execution Node Enables (0x020 bits 16-18)
+        uint32_t pad1 : 13;           // 0x020 bits 19-31
     } ctrl_flags;             // 0x020 Header[8] (H16+ only; H14/H15 ends at 0x01c / 32 B)
 } ane_header_h16_t;           // 36 bytes (0x24); word 9 (0x024) is the first instruction word
 <!-- LIT:END(ane_header_h16_doc) -->
@@ -698,7 +701,9 @@ All three source-config words share the same low-bit layout:
 * **interleave** (`bits [11:8]`): Channel interleave factor.
 * **alias_planar_src** (`bit [20]`) / **alias_planar_rslt** (`bit [22]`): Alias onto the Planar Engine's source/result buffer instead.
 * **compression** (`bits [26:25]`): L2 compression mode for this stream.
-* `SrcIdxCfg` additionally has **bit27** (`bit [27]`, meaning not yet decoded by any parser — printed as a raw bit by `.py`) in place of `Src1Cfg`/`Src2Cfg`'s `compression` field at that position. ANECompiler writes it only through the generic `SetField` setter (field 40); no caller passing that field was found, and `SrcIdxCfg` is zero wherever it is written in 173 compiled `h16`-`h19` files, so its meaning is still unknown.
+* **fifo_mode** (`bit [27]`, H17+ on `Src1Cfg`/`Src2Cfg`): Enable L2 FIFO mode (`SetL2Src1/2FIFOMode`).
+* **double_rate_mode** (`bit [31]`, H19 on `Src1Cfg`/`Src2Cfg`): Enable L2 double-rate DMA mode (`SetL2Src1/2DmaDoubleRateMode`).
+* `SrcIdxCfg` additionally exposes **bit27** (`bit [27]`, matching `Src1Cfg`/`Src2Cfg`'s `fifo_mode` position rather than `compression` at `[26:25]`). ANECompiler writes it only through the generic `SetField` setter (field 40); no caller passing that field was found, and `SrcIdxCfg` is zero wherever it is written in compiled `h16`-`h19` files.
 
 #### Src1 / Src2 / SrcIdx tensor-address blocks (Words 4-17, `0x4110`-`0x4144`)
 Each of the three source streams has a `Base`/`ChannelStride`/`RowStride`/`DepthStride`/`GroupStride` quintet (`SrcIdx` omits `RowStride`, so it's a quartet: `Base`/`ChannelStride`/`DepthStride`/`GroupStride`). Every one of these words uses the same **shifted-pointer encoding**: a 17-bit value at `bits [20:4]`, with the low 4 bits always zero (16-byte-aligned) and `bits [3:0]`/`bits [31:21]` unused/reserved:
@@ -752,12 +757,12 @@ Feeds tile data from DRAM into the Convolution/NE pipeline for up to two sources
 > |---|---|---|
 > | Mode | [1:0] | [1:0] |
 > | Interleave | [27:24] | [7:4] |
-> | MemFmt | [13:12] | [10:8] (adds value 4, meaning unknown) |
+> | MemFmt | [13:12] | [10:8] (`0=UINT, 1=SINT, 2=FP16, 3=FP32, 4=E4M3` via `GetHWDMAMemoryFormat`) |
 > | Truncation | [6:4] | [13:12] |
 > | Shift | [11:8] (Dst [10:8]) | [15] |
 > | OffCh | [18:16] | [18:16] |
 > | CmpVec | [31:28] | [23:20] |
-> | Dst ZeroPad (F, L) | [20], [21] | [28], [29] (bits 30-31 also set; meaning unknown) |
+> | Dst ZeroPad (L, F, Left, Right; active-low) | [20], [21] (`20=last, 21=first`) | [28], [29], [30], [31] (`28=last, 29=first, 30=left, 31=right`) |
 >
 > The Dst block has a third inserted word before the compressed size, which is at word 21 (H16: 18), with the crop offset at 23 (H16: 20). The words inserted at Src 4-5 and Dst 2 hold `DataSetId`.
 >
@@ -790,6 +795,7 @@ Reuses `get_hw_tensor_format_name_v17(mode, mem_fmt, trunc, shift)` (see `hwx_pa
 * **mem_fmt** (`bits [13:12]`) → `mem_fmt`.
 * **offset_ch** (`bits [18:16]`): Channel offset — an unsigned 3-bit field (printed unsigned as `0`-`7`).
 * **interleave** (`bits [27:24]`): Channel interleave factor.
+* **e4m3_overflow** (`bit [24]`, H18+ `Src1Fmt`/`Src2Fmt`): E4M3 overflow handling (`SetTileDmaSrc1E4M3Overflow`).
 * **cmp_vec** (`bits [31:28]`): Compression vector width — an unsigned 4-bit field (`0`-`15`, same non-sign-extended convention as `offset_ch`).
 
 #### CompInfo / CompSize / CropOffset (Word 30 + 31-33 for Src1, Word 34 + 35-37 for Src2)
@@ -845,7 +851,7 @@ Same `get_hw_tensor_format_name_v17` cascade as TileDMA Source's `Fmt`, but with
 * **mode** (`bits [1:0]`), **trunc** (`bits [6:4]`), **mem_fmt** (`bits [13:12]`) → feed `get_hw_tensor_format_name_v17`.
 * **shift** (`bits [10:8]`, only **3 bits** here — narrower than TileDMA Source's 4-bit `shift`) → also feeds `get_hw_tensor_format_name_v17`.
 * **offset_ch** (`bits [18:16]`): unsigned, same non-sign-extended convention as TileDMA Source.
-* **zero_pad_first** (`bit [20]`) / **zero_pad_last** (`bit [21]`): Pad the first/last element of a row with zero instead of a real sample.
+* **zero_pad_last** (`bit [20]`) / **zero_pad_first** (`bit [21]`): Active-low zero-pad flags (`1`=off, `0`=zero-pad). On H18/H19 these move to `[31:28]` as `last` (`28`), `first` (`29`), `left` (`30`), and `right` (`31`), all active-low (`SetTileDmaDstZeroPad`).
 * **interleave** (`bits [27:24]`), **cmp_vec** (`bits [31:28]`): same meaning as TileDMA Source.
 
 #### DstCompInfo (Word 16, `0x5140`)

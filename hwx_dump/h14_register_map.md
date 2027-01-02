@@ -47,7 +47,7 @@ SetDefaultValuesToRegisters((uint *)(this + 0x31c), 0x19, 0x0500, puVar2);
 | `+0x014` | `Exceptions` | **Exceptions**: 0-23. | Header[3] |
 | `+0x018` | `DebugLogEvents` | **DebugLogEvents**: 0-23. | Header[4] |
 | `+0x01c` | `DebugExceptions` | **DebugExceptions**: 0-23. | Header[5] |
-| `+0x020` | `DramLogEvents` | **DramLogEvents**: 0-23 (previously misidentified as `LiveOuts`). | Header[6] |
+| `+0x020` | `LiveOuts` | **LiveOuts**: 0-31 (`TdField 50`; no `DramLogEvents` on H14/H15). | Header[6] |
 | `+0x024` | `Control Flags` | **TSR**: 0, **TDE**: 1, **ENE**: 16-18. | Header[7] |
 
 *Note: H14 headers are 32 bytes / 8 words (`Header[0..7]`); word 8 (`0x020`) is the first instruction stream word, not `DTID`.*

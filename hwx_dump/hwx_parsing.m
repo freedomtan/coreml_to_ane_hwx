@@ -329,6 +329,8 @@ static void print_float_reg(const char *name, uint32_t val) {
 // LIT:BEGIN(get_hw_tensor_format_name_v17)
 const char *get_hw_tensor_format_name_v17(uint32_t mode, uint32_t mem_fmt,
                                           uint32_t trunc, uint32_t shift) {
+  if (mem_fmt == 4)
+    return "E4M3";
   if (mode == 3 && mem_fmt == 3 && shift == 1)
     return "FLOAT32";
   if (mode == 1 && mem_fmt == 2 && trunc == 3)
@@ -1829,7 +1831,8 @@ const char *get_hw_tensor_format_mode_name(uint32_t mode) {
 
 typedef struct {
   uint32_t mode, mem_fmt, trunc, shift, offset_ch, interleave, cmp_vec;
-  uint32_t zero_pad_first, zero_pad_last, zero_pad_extra; // destination only
+  uint32_t zero_pad_first, zero_pad_last, zero_pad_left,
+      zero_pad_right; // destination only (active-low: 1=off)
 } tdma_fmt_t;
 
 // H18/H19 moved the fields of the TileDMA format words.
@@ -1845,9 +1848,10 @@ static tdma_fmt_t decode_tdma_fmt(uint32_t w, uint32_t subtype, int is_dst) {
     f.shift = (w >> 15) & 1;
     f.cmp_vec = (w >> 20) & 0xF;
     if (is_dst) {
-      f.zero_pad_first = (w >> 28) & 1;
-      f.zero_pad_last = (w >> 29) & 1;
-      f.zero_pad_extra = w >> 30;
+      f.zero_pad_last = (w >> 28) & 1;
+      f.zero_pad_first = (w >> 29) & 1;
+      f.zero_pad_left = (w >> 30) & 1;
+      f.zero_pad_right = (w >> 31) & 1;
     }
   } else {
     f.trunc = (w >> 4) & 7;
@@ -1856,8 +1860,8 @@ static tdma_fmt_t decode_tdma_fmt(uint32_t w, uint32_t subtype, int is_dst) {
     f.interleave = (w >> 24) & 0xF;
     f.cmp_vec = w >> 28;
     if (is_dst) {
-      f.zero_pad_first = (w >> 20) & 1;
-      f.zero_pad_last = (w >> 21) & 1;
+      f.zero_pad_last = (w >> 20) & 1;
+      f.zero_pad_first = (w >> 21) & 1;
     }
   }
   return f;
@@ -2017,11 +2021,17 @@ void print_tiledmadst_h16(const hwx_state_t *state) {
     printf("        DstFmt: Mode=%u MemFmt=%u Trunc=%u Shift=%u -> %s\n", f.mode,
            f.mem_fmt, f.trunc, f.shift,
            get_hw_tensor_format_name_v17(f.mode, f.mem_fmt, f.trunc, f.shift));
-    printf("                OffCh=%u ZeroPad (F=%u, L=%u) Intrlv=%u CmpVec=%u\n",
-           f.offset_ch, f.zero_pad_first, f.zero_pad_last, f.interleave,
-           f.cmp_vec);
-    if (f.zero_pad_extra)
-      printf("                ZeroPad bits[31:30]=%u\n", f.zero_pad_extra);
+    if (state->subtype == 10 || state->subtype == 11) {
+      printf("                OffCh=%u ZeroPad (F=%u, L=%u, Left=%u, Right=%u) "
+             "Intrlv=%u CmpVec=%u\n",
+             f.offset_ch, f.zero_pad_first, f.zero_pad_last, f.zero_pad_left,
+             f.zero_pad_right, f.interleave, f.cmp_vec);
+    } else {
+      printf("                OffCh=%u ZeroPad (F=%u, L=%u) Intrlv=%u "
+             "CmpVec=%u\n",
+             f.offset_ch, f.zero_pad_first, f.zero_pad_last, f.interleave,
+             f.cmp_vec);
+    }
   }
   if (state->valid[(H16_TILEDMA_DST_START + 0x40) / 4]) {
     printf("        DstComp: En=%d (%s) Packing=%d MBSize=%d Lossy=%d\n",

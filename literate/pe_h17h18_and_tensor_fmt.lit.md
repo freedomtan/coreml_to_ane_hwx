@@ -30,14 +30,17 @@ pe_op_names = ["None", "Add", "Mul", "Min", "Max", "5?", "6?", "7?"]
 ## `get_hw_tensor_format_name_v17`
 
 A 9-branch `(mode, mem_fmt, trunc, shift)` cascade mapping to tensor
-format names (FLOAT32/FLOAT16/INT8/UINT8/RAW12/Y12/INT16/Packed10/
-RAW10/Y10). Complex enough to be a real drift risk if hand-copied again;
-`.m` and `.py` currently agree exactly.
+format names (E4M3/FLOAT32/FLOAT16/INT8/UINT8/RAW12/Y12/INT16/Packed10/
+RAW10/Y10). `mem_fmt == 4` maps to `E4M3` (FP8, H18+ via
+`GetHWDMAMemoryFormat` case 12). Complex enough to be a real drift risk
+if hand-copied again; `.m` and `.py` currently agree exactly.
 
 <!-- tangle: hwx_dump/hwx_parsing.m#get_hw_tensor_format_name_v17 -->
 ```c
 const char *get_hw_tensor_format_name_v17(uint32_t mode, uint32_t mem_fmt,
                                           uint32_t trunc, uint32_t shift) {
+  if (mem_fmt == 4)
+    return "E4M3";
   if (mode == 3 && mem_fmt == 3 && shift == 1)
     return "FLOAT32";
   if (mode == 1 && mem_fmt == 2 && trunc == 3)
@@ -69,6 +72,8 @@ const char *get_hw_tensor_format_name_v17(uint32_t mode, uint32_t mem_fmt,
 <!-- tangle: hwx_dump/hwx_parsing.py#get_hw_tensor_format_name_v17 -->
 ```python
 def get_hw_tensor_format_name_v17(mode, mem_fmt, trunc, shift):
+    if mem_fmt == 4:
+        return "E4M3"
     if mode == 3 and mem_fmt == 3 and shift == 1:
         return "FLOAT32"
     if mode == 1 and mem_fmt == 2 and trunc == 3:

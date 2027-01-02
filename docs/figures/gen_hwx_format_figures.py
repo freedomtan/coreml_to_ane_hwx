@@ -364,9 +364,9 @@ def gen_container_and_tasks():
         ("0x0C", "exceptions (24b)", BLUE_LIGHT, BLUE, 0.29, False),
         ("0x10", "debug_log_events (24b)", BLUE_LIGHT, BLUE, 0.29, False),
         ("0x14", "debug_exceptions (24b)", BLUE_LIGHT, BLUE, 0.29, False),
-        ("0x18", "dram_log_events (24b)", BLUE_LIGHT, BLUE, 0.29, False),
-        ("0x1C", "unknown_flags (u32)", GRAY_BG, "#9CA3AF", 0.32, False),
-        ("0x20", "Instruction stream →\n(word 8; no ctrl_flags!)", ORANGE_LIGHT, ORANGE, 0.48, True),
+        ("0x18", "live_outs (u32)", GRAY_BG, "#9CA3AF", 0.29, False),
+        ("0x1C", "ctrl_flags: tsr, tde, ene", TEAL_LIGHT, TEAL, 0.32, False),
+        ("0x20", "Instruction stream →\n(word 8; no dram_log_events)", ORANGE_LIGHT, ORANGE, 0.48, True),
     ]
     draw_header_col(10.88, cw, "H14 / H15  (sub 5–6)", "32 B  (8 words)", h14_rows,
                     BLUE_LIGHT, BLUE)
@@ -380,8 +380,8 @@ def gen_container_and_tasks():
         ("0x10", "debug_log_events (24b)", BLUE_LIGHT, BLUE, 0.29, False),
         ("0x14", "debug_exceptions (24b)", BLUE_LIGHT, BLUE, 0.29, False),
         ("0x18", "dram_log_events (24b)", BLUE_LIGHT, BLUE, 0.29, False),
-        ("0x1C", "unknown_flags (u32)", GRAY_BG, "#9CA3AF", 0.32, False),
-        ("0x20", "ctrl_flags: tsr, tde, ene", TEAL_LIGHT, TEAL, 0.34, False),
+        ("0x1C", "live_outs (u32)", GRAY_BG, "#9CA3AF", 0.32, False),
+        ("0x20", "ctrl_flags: tsr, tde, pre, ene", TEAL_LIGHT, TEAL, 0.34, False),
         ("0x24", "1st instruction word!\n(NOT dtid — e.g. 0xFFC01540)", RED_LIGHT, RED, 0.48, True),
     ]
     draw_header_col(13.68, cw, "H16–H19  (sub 7–11)", "36 B  (9 words)", h16_rows,

@@ -890,9 +890,10 @@ typedef struct {
     uint32_t pad3 : 5;
   } rcas_config;
   struct {
-    uint32_t sr_mode : 4;
-    uint32_t sr_int_bits : 4;
-    uint32_t pad0 : 24;
+    uint32_t sr_mode : 2;      // [1:0] SetStochasticRoundMode
+    uint32_t pad0 : 2;         // [3:2]
+    uint32_t sr_int_bits : 5;  // [8:4] SetStochasticRoundIntegerBits
+    uint32_t pad1 : 23;        // [31:9]
   } round_mode_cfg;
   uint32_t sr_seed[4];
   uint32_t quant_zero_point;
@@ -949,9 +950,10 @@ typedef struct {
     uint32_t pad3 : 5;
   } rcas_config;
   struct {
-    uint32_t sr_mode : 4;
-    uint32_t sr_int_bits : 4;
-    uint32_t pad0 : 24;
+    uint32_t sr_mode : 2;      // [1:0] SetStochasticRoundMode
+    uint32_t pad0 : 2;         // [3:2]
+    uint32_t sr_int_bits : 5;  // [8:4] SetStochasticRoundIntegerBits
+    uint32_t pad1 : 23;        // [31:9]
   } round_mode_cfg;
   uint32_t sr_seed[4];
   uint32_t quant_zero_point;
@@ -1014,9 +1016,10 @@ typedef struct {
     uint32_t pad3 : 5;
   } rcas_config;
   struct {
-    uint32_t sr_mode : 4;
-    uint32_t sr_int_bits : 4;
-    uint32_t pad0 : 24;
+    uint32_t sr_mode : 2;      // [1:0] SetStochasticRoundMode
+    uint32_t pad0 : 2;         // [3:2]
+    uint32_t sr_int_bits : 5;  // [8:4] SetStochasticRoundIntegerBits
+    uint32_t pad1 : 23;        // [31:9]
   } round_mode_cfg;
   uint32_t sr_seed[4];
   uint32_t quant_zero_point;

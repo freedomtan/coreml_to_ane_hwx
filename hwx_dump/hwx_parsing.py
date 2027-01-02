@@ -1474,8 +1474,8 @@ def print_ne_h16(state):
         nebias = state.values[base + 3]
         ps = state.values[base + 4]
         rcas = state.values[base + 5]
-        rmode = state.values[base + 6] & 0xF
-        rbits = (state.values[base + 6] >> 4) & 0xF
+        rmode = state.values[base + 6] & 3
+        rbits = (state.values[base + 6] >> 4) & 0x1F
         seeds = [state.values[base + 7 + idx] for idx in range(4)]
         qzp = state.values[base + 11]
         
@@ -1506,8 +1506,8 @@ def print_ne_h16(state):
         nebias = state.values[base + 3]
         ps = state.values[base + 4]
         rcas = state.values[base + 5]
-        rmode = state.values[base + 6] & 0xF
-        rbits = (state.values[base + 6] >> 4) & 0xF
+        rmode = state.values[base + 6] & 3
+        rbits = (state.values[base + 6] >> 4) & 0x1F
         seeds = [state.values[base + 7 + idx] for idx in range(4)]
         qzp = state.values[base + 11]
 

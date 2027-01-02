@@ -226,6 +226,8 @@ async function testSynthetic() {
     const h19t1 = makeDenseTask(2, 11, h19s1, { ctrlFlags: 1 | (1 << 1) | (1 << 4) | (1 << 5) | (1 << 16), dtid: 0x0013 });
     const m19 = await openBuf('synthetic_h19.hwx', buildMachoHwx(11, [h19t0, h19t1]));
     const g19 = m19.modules[0];
+    const m19StreamMeta = m19.metadata.find(x => x.name === 'stream_count');
+    assert(m19StreamMeta && m19StreamMeta.value === 1, 'h19 stream_count=1');
     assert(getAttr(g19.nodes[0], 'header_publish') === 1, 'h19 t0 publish');
     assert(getAttr(g19.nodes[0], 'header_prefetch_dma') === 1, 'h19 t0 prefetch_dma');
     assert(getAttr(g19.nodes[0], 'header_live_outs') === '0x00000005', 'h19 t0 live_outs');
@@ -236,6 +238,28 @@ async function testSynthetic() {
     assert(getAttr(g19.nodes[1], 'header_ldtid_rdtid') === 1, 'h19 t1 ldtid_rdtid');
     assert(getAttr(g19.nodes[1], 'header_dtid') === '0x0013', 'h19 t1 dtid');
     console.log('[PASS] synthetic H19 (Publish, KernelCfg2, FIFOMode, DoubleRate, TDE=1 DTID)');
+
+    // 4. Synthetic multi-stream H19 (bonded dual-stream): Stream 0 (TID 1->2) + Stream 1 (TID 1->2)
+    const msS0t0 = makeDenseTask(1, 11, denseInsn(0x0000, [0x22, 16, 1, 64, 0, 16, 1, 64, 0, 1]), { ctrlFlags: 1 | (1 << 6) | (1 << 16) });
+    const msS0t1 = makeDenseTask(2, 11, denseInsn(0x0000, [0x22, 16, 1, 64, 0, 8, 1, 64, 0, 1]), { ctrlFlags: 1 | (1 << 16) });
+    const msS1t0 = makeDenseTask(1, 11, denseInsn(0x0000, [0x22, 32, 1, 64, 0, 32, 1, 64, 0, 1]), { ctrlFlags: 1 | (1 << 1) | (1 << 16), dtid: 0x0002 });
+    const msS1t1 = makeDenseTask(2, 11, denseInsn(0x0000, [0x22, 32, 1, 64, 0, 16, 1, 64, 0, 1]), { ctrlFlags: 1 | (1 << 16) });
+    const m19Multi = await openBuf('synthetic_h19_multistream.hwx', buildMachoHwx(11, [msS0t0, msS0t1, msS1t0, msS1t1]));
+    const multiMeta = m19Multi.metadata.find(x => x.name === 'stream_count');
+    assert(multiMeta && multiMeta.value === 2, 'multi stream_count=2');
+    assert(m19Multi.modules.length === 2, `multi modules=${m19Multi.modules.length}`);
+    assert(m19Multi.modules[0].name === 'Stream 0 (2 tasks)', `m0 name=${m19Multi.modules[0].name}`);
+    assert(m19Multi.modules[1].name === 'Stream 1 (2 tasks)', `m1 name=${m19Multi.modules[1].name}`);
+    assert(m19Multi.modules[0].nodes.length === 2 && m19Multi.modules[1].nodes.length === 2, 'multi per-stream node counts');
+    assert(getAttr(m19Multi.modules[0].nodes[0], 'stream_index') === 0, 's0 n0 stream_index=0');
+    assert(getAttr(m19Multi.modules[0].nodes[1], 'task_index') === 1, 's0 n1 task_index=1');
+    assert(getAttr(m19Multi.modules[0].nodes[0], 'header_publish') === 1, 's0 n0 header_publish=1');
+    assert(getAttr(m19Multi.modules[1].nodes[0], 'stream_index') === 1, 's1 n0 stream_index=1');
+    assert(getAttr(m19Multi.modules[1].nodes[0], 'task_index') === 2, 's1 n0 task_index=2');
+    assert(getAttr(m19Multi.modules[1].nodes[1], 'task_index') === 3, 's1 n1 task_index=3');
+    assert(getAttr(m19Multi.modules[1].nodes[0], 'header_tde') === 1, 's1 n0 header_tde=1');
+    assert(getAttr(m19Multi.modules[1].nodes[0], 'header_dtid') === '0x0002', 's1 n0 header_dtid=0x0002');
+    console.log('[PASS] synthetic multi-stream H19 (2 streams, per-stream modules & attributes)');
 }
 
 async function main() {

@@ -29,6 +29,7 @@ This extension enables [Netron](https://github.com/lutzroeder/netron) to open, v
    - Automatically tracks **TileDMA** source and destination buffer addresses.
    - Tracks **L2 SRAM cache** `Src1Base`, `Src2Base`, and `ResBase` addresses.
    - Automatically detects and wires residual / shortcut branches (e.g. ResNet residual adds, MobileNet inverted residual blocks).
+   - Splits multi-stream `.hwx` binaries (multi-function Espresso models and H18g/H19 bonded dual-engine networks detected via TID resets) into per-stream Netron modules (`Stream 0`, `Stream 1`, …) with `stream_count` metadata and `stream_index` node attributes.
    - Generates input and output tensor shapes `[Batch/Depth, Channels, Height, Width]` and data types (`float16`, `int8`, `uint8`, `e4m3`).
 
 4. **Rich Sidebar Inspection**:

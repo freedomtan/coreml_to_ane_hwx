@@ -43,24 +43,59 @@ hwx.Model = class {
         this.format = 'Apple Neural Engine HWX';
         this.producer = 'Apple ANE Compiler';
         this.version = parsed.header.archName;
-        this.description = `Mach-O 64-bit container (magic ${hwx.Parser.toHex(parsed.header.magic)}, CPU subtype ${parsed.header.cpusubtype}) containing ${parsed.tasks.length} task descriptors.`;
+        const streams = (parsed.streams && parsed.streams.length > 0)
+            ? parsed.streams
+            : (parsed.tasks.length > 0
+                ? [{ index: 0, startTaskIndex: 0, startOffset: 0, firstTid: parsed.tasks[0].header.tid, taskCount: parsed.tasks.length }]
+                : []);
+        const streamSuffix = streams.length > 1 ? ` across ${streams.length} streams` : '';
+        this.description = `Mach-O 64-bit container (magic ${hwx.Parser.toHex(parsed.header.magic)}, CPU subtype ${parsed.header.cpusubtype}) containing ${parsed.tasks.length} task descriptors${streamSuffix}.`;
         this.metadata = [
             new hwx.Argument('architecture', parsed.header.archName),
             new hwx.Argument('cpu_subtype', parsed.header.cpusubtype),
             new hwx.Argument('task_count', parsed.tasks.length),
+            new hwx.Argument('stream_count', streams.length),
             new hwx.Argument('text_section_size', parsed.section.size)
         ];
 
-        const structuredGraph = new hwx.Graph(parsed, identifier, { rawMode: false });
-        const rawGraph = new hwx.Graph(parsed, identifier, { rawMode: true });
+        if (streams.length <= 1) {
+            const structuredGraph = new hwx.Graph(parsed, identifier, { rawMode: false });
+            const rawGraph = new hwx.Graph(parsed, identifier, { rawMode: true });
 
-        const hasGathers = structuredGraph.nodes.length !== rawGraph.nodes.length;
-        if (hasGathers) {
-            structuredGraph.name = 'Structured (TileDMA Gathers)';
-            rawGraph.name = 'Raw Hardware Tasks';
-            this.modules = [structuredGraph, rawGraph];
+            const hasGathers = structuredGraph.nodes.length !== rawGraph.nodes.length;
+            if (hasGathers) {
+                structuredGraph.name = 'Structured (TileDMA Gathers)';
+                rawGraph.name = 'Raw Hardware Tasks';
+                this.modules = [structuredGraph, rawGraph];
+            } else {
+                this.modules = [structuredGraph];
+            }
         } else {
-            this.modules = [structuredGraph];
+            const tasksByStream = new Map();
+            for (const s of streams) {
+                tasksByStream.set(s.index, []);
+            }
+            for (const t of parsed.tasks) {
+                const sIdx = t.streamIndex !== undefined ? t.streamIndex : 0;
+                if (!tasksByStream.has(sIdx)) tasksByStream.set(sIdx, []);
+                tasksByStream.get(sIdx).push(t);
+            }
+
+            const streamGraphs = [];
+            for (const s of streams) {
+                const streamTasks = tasksByStream.get(s.index) || [];
+                const streamParsed = {
+                    header: parsed.header,
+                    section: parsed.section,
+                    tasks: streamTasks,
+                    streams: [s],
+                    totalStreams: streams.length
+                };
+                const sg = new hwx.Graph(streamParsed, identifier, { rawMode: false, streamInfo: s });
+                sg.name = `Stream ${s.index} (${streamTasks.length} tasks)`;
+                streamGraphs.push(sg);
+            }
+            this.modules = streamGraphs;
         }
     }
 };
@@ -69,6 +104,7 @@ hwx.Graph = class {
 
     constructor(parsed, identifier, options = {}) {
         const rawMode = Boolean(options && (options.rawMode || options.mode === 'raw'));
+        const isMultiStream = Boolean(options && options.streamInfo) || (parsed.totalStreams > 1) || (parsed.streams && parsed.streams.length > 1);
         this.name = identifier ? identifier.split('/').pop() : 'ANE Execution Graph';
         this.inputs = [];
         this.outputs = [];
@@ -112,10 +148,11 @@ hwx.Graph = class {
         // Step 1: Create output Value for each task
         for (let i = 0; i < tasks.length; i++) {
             const task = tasks[i];
+            const globalTaskIdx = task.taskIndex !== undefined ? task.taskIndex : i;
             const d = task.decodedInfo;
             const shape = [d.outputDim.D || 1, d.outputDim.C, d.outputDim.H, d.outputDim.W];
             const type = new hwx.TensorType((d.outFormat || 'float16').toLowerCase(), shape);
-            const valName = `task_${i}_out`;
+            const valName = `task_${globalTaskIdx}_out`;
             const val = new hwx.Value(valName, type);
             nodeOutputs.set(i, val);
         }
@@ -255,9 +292,13 @@ hwx.Graph = class {
             const outputs = [new hwx.Argument('out', [outVal])];
 
             // Attributes
+            const globalTaskIdx = task.taskIndex !== undefined ? task.taskIndex : i;
             const attributes = [];
             attributes.push(new hwx.Argument('task_id', task.header.tid));
-            attributes.push(new hwx.Argument('task_index', i));
+            attributes.push(new hwx.Argument('task_index', globalTaskIdx));
+            if (isMultiStream) {
+                attributes.push(new hwx.Argument('stream_index', task.streamIndex !== undefined ? task.streamIndex : 0));
+            }
             attributes.push(new hwx.Argument('size_bytes', task.sizeBytes));
             attributes.push(new hwx.Argument('cycles', task.header.exe_cycles));
             attributes.push(new hwx.Argument('in_format', d.inFormat));
@@ -457,8 +498,9 @@ hwx.Graph = class {
                 }
             }
 
+            const globalNodeTaskIdx = task.taskIndex !== undefined ? task.taskIndex : i;
             const nodeType = { name: opName, category: category };
-            const nodeName = `Task ${i} (TID ${task.header.tid})`;
+            const nodeName = `Task ${globalNodeTaskIdx} (TID ${task.header.tid})`;
             const node = new hwx.Node(nodeName, nodeType, inputs, outputs, attributes);
             this.nodes.push(node);
 
@@ -1323,6 +1365,7 @@ hwx.Parser = {
         }
 
         const tasks = [];
+        const streams = [];
         const taskOffset = textSection.offset;
         let taskNum = 0;
 
@@ -1351,10 +1394,22 @@ hwx.Parser = {
                 const taskSizeInBytes = taskSizeWords * 4;
                 const parsedTask = this.parseH13Task(view, taskOffset + curOffset, taskSizeWords, h13Context);
                 parsedTask.taskIndex = taskNum++;
+                parsedTask.streamIndex = 0;
                 parsedTask.fileOffset = taskOffset + curOffset;
                 parsedTask.sizeBytes = taskSizeInBytes;
                 parsedTask.cpusubtype = cpusubtype;
                 parsedTask.dmaAddrs = this.getDmaAddrs(parsedTask, cpusubtype);
+
+                if (streams.length === 0) {
+                    streams.push({
+                        index: 0,
+                        startTaskIndex: 0,
+                        startOffset: curOffset,
+                        firstTid: parsedTask.header.tid,
+                        taskCount: 0
+                    });
+                }
+                streams[0].taskCount++;
 
                 tasks.push(parsedTask);
 
@@ -1384,9 +1439,13 @@ hwx.Parser = {
                 subtype: cpusubtype
             };
             const hdrSize = (cpusubtype === 5 || cpusubtype === 6) ? 32 : 36;
+            let streamIdx = 0;
+            let prevTid = -1;
+            let currentStream = null;
 
             while (curOffset + hdrSize <= total_len) {
                 const tid_and_size = view.getUint32(taskOffset + curOffset, true);
+                const tid = tid_and_size & 0xFFFF;
                 const task_size = (tid_and_size >> 16) & 0x7FF;
 
                 if (task_size === 0) {
@@ -1399,14 +1458,33 @@ hwx.Parser = {
                     break;
                 }
 
+                if (prevTid !== -1 && tid <= prevTid && (prevTid - tid > 10 || tid <= 1)) {
+                    streamIdx++;
+                    currentStream = null;
+                }
+                prevTid = tid;
+
+                if (!currentStream) {
+                    currentStream = {
+                        index: streamIdx,
+                        startTaskIndex: taskNum,
+                        startOffset: curOffset,
+                        firstTid: tid,
+                        taskCount: 0
+                    };
+                    streams.push(currentStream);
+                }
+
                 runningState.values.fill(0);
                 runningState.valid.fill(0);
                 const parsedTask = this.decodeInstructionStream(view, taskOffset + curOffset, task_size, cpusubtype, runningState);
                 parsedTask.taskIndex = taskNum++;
+                parsedTask.streamIndex = streamIdx;
                 parsedTask.fileOffset = taskOffset + curOffset;
                 parsedTask.sizeBytes = taskSizeInBytes;
                 parsedTask.cpusubtype = cpusubtype;
                 parsedTask.dmaAddrs = this.getDmaAddrs(parsedTask, cpusubtype);
+                currentStream.taskCount++;
 
                 tasks.push(parsedTask);
 
@@ -1417,7 +1495,8 @@ hwx.Parser = {
         return {
             header: headerInfo,
             section: textSection,
-            tasks: tasks
+            tasks: tasks,
+            streams: streams
         };
     },
 

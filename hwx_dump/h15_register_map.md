@@ -89,15 +89,16 @@ H15 uses a **hybrid approach**, mixing `ZinAneTd<8u>` and `ZinAneTd<11u>` method
 
 | Offset | Register Name | Bit Fields | Description |
 |--------|---------------|------------|-------------|
-| **0x00** | **TID/TaskSize** | TID[0:15], TaskSize[16:26] | Task ID = 0x0000, Size = 0x3C |
-| **0x04** | **ExeCycles** | ExeCycles[0:16] | Estimated execution cycles |
-| **0x08** | **LogEvents** | LogEvents[0:23] | Event log config (e.g. 0x00002a) |
-| **0x0C** | **Exceptions** | Exceptions[0:23] | Exception mask |
-| **0x10** | **LiveOuts** | LiveOuts[0:31] | Live output tracking |
-| **0x14** | **Control** | TSR, TDE, ENE | Task control flags |
-| **0x18** | **DTID** | DTID[0:15] | Destination Task ID |
+| **0x00** | **TID/TaskSize** | TID[0:15], TaskSize[16:26] | Task ID and size in 32-bit words (Header[0]) |
+| **0x04** | **ExeCycles** | ExeCycles[0:15] | Estimated execution cycles (Header[1]) |
+| **0x08** | **LogEvents** | LogEvents[0:23] | Event log mask (Header[2]) |
+| **0x0C** | **Exceptions** | Exceptions[0:23] | Exception mask (Header[3]) |
+| **0x10** | **DebugLogEvents** | DebugLogEvents[0:23] | Debug event log mask (Header[4]) |
+| **0x14** | **DebugExceptions** | DebugExceptions[0:23] | Debug exception mask (Header[5]) |
+| **0x18** | **DramLogEvents** | DramLogEvents[0:23] | DRAM event ring buffer mask (Header[6]; previously misidentified as `LiveOuts`) |
+| **0x1C** | **Control/Flags** | Flags[0:31] | Hardware control flags (Header[7]) |
 
-**Note:** H15's task descriptor is 7 words larger than H14 (0x3C vs 0x35), suggesting additional fields or different packing.
+**Note:** H14/H15 headers are 32 bytes / 8 words (`Header[0..7]`); word 8 (`0x20`) is the first instruction stream word, not `DTID`. (H15's observed total task descriptor is 7 words larger than H14, 0x3C vs 0x35, reflecting differences outside the header.)
 
 ---
 
@@ -127,7 +128,7 @@ H15 uses a **hybrid approach**, mixing `ZinAneTd<8u>` and `ZinAneTd<11u>` method
 
 | HW Addr | Offset (`this`) | Register Name | Bit-Field Mapping |
 | :--- | :--- | :--- | :--- |
-| **0x4500** | `+0x3E4` | **Config** | [0:1] PoolMode: 0:None, 1:Avg, 2:Max, 3:Min; [2:4] Operation: 0:Add, 1:Mul, 2:Max, 3:Min; [6:9] Condition: 0:None, 1:Abs, 2:Equal, 3:Greater, 4:GreaterEqual, 5:LessEqual, 6:Less, 7:NotEqual; [12:13] NLMode: 0:None, 1:ReLU, 2:Clamp, 3:Abs; [16] Src1Sel: 0:PrimarySource, 1:TextureSource; [18:19] Src2Sel: 0:PrimarySource, 1:TextureSource, 2:L2Source, 3:RegSource |
+| **0x4500** | `+0x3E4` | **Config** | [0:1] PoolMode: 0:None, 1:Avg, 2:Max, 3:Min; [2:4] Operation: 0:Add, 1:Mul, 2:Max, 3:Min; [6:9] Condition: 0:None, 1:Abs, 2:Equal, 3:Greater, 4:GreaterEqual, 5:LessEqual, 6:Less, 7:NotEqual; [12:13] NLMode (Reduction Post-Process): 0:None, 1:Inv, 2:Rsqrt, 3:Sqrt; [16] Src1Sel: 0:PrimarySource, 1:TextureSource; [18:19] Src2Sel: 0:PrimarySource, 1:TextureSource, 2:L2Source, 3:RegSource |
 | **0x4504** | `+0x3E8` | **Bias** | 19-bit Floating Point (F19) bias value. |
 | **0x4508** | `+0x3EC` | **Scale** | 19-bit Floating Point (F19) scale value. |
 | **0x450c** | `+0x3F0` | **FinalScaleEpsilon** | 19-bit Floating Point (F19) epsilon value. |

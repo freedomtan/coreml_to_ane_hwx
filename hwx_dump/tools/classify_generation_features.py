@@ -44,7 +44,7 @@ KNOWN_VERSIONS = {v for v, _ in CHIP_ORDER}
 KEYWORD_RE = re.compile(
     r"Winograd|Int8|Sparse|Palett|Quant|Gather|Texture|Reswizzle|Isolation|"
     r"CircularBuffer|DetectZero|Asym|Compress|Reduction|Broadcast|"
-    r"DoubleRate|DoubleMac|FatTile|Interleave",
+    r"DoubleRate|DoubleMac|FatTile|Interleave|Rcas|HalfWU",
     re.IGNORECASE,
 )
 
@@ -84,7 +84,7 @@ def load_symbols(binary):
         ver = int(m["ver"])
         name = m["name"]
         sig = m["sig"].strip()
-        if sig == "bool" or KEYWORD_RE.search(name):
+        if sig == "bool" or sig.startswith("ZinNamedType<bool,") or KEYWORD_RE.search(name):
             candidates.setdefault(name, {})[ver] = addr
 
     all_addrs = sorted(set(all_addrs))

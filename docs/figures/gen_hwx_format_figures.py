@@ -298,7 +298,7 @@ def gen_container_and_tasks():
     # Horizontal task stream ribbon
     ry, rh = 6.38, 0.88
     stream_segs = [
-        (6.75, 1.25, "SecHdr\n16 B\n(0x00..0x0F)\nsig = 0x1", AMBER_LIGHT, AMBER),
+        (6.75, 1.25, "SecHdr\n16 B (H14+)\n(0x00..0x0F)\nsig = 0x1", AMBER_LIGHT, AMBER),
         (8.05, 1.65, "Task 0\nHdr + Stream\n(task_size × 4 B)", ORANGE_LIGHT, ORANGE),
         (9.75, 0.90, "0-Pad\n16 B\n(skip!)", GRAY_BG, "#6B7280"),
         (10.70, 1.85, "Task 1\nHdr + Stream\n(16 B aligned)", BLUE_LIGHT, BLUE),
@@ -310,7 +310,7 @@ def gen_container_and_tasks():
         rect_bl(ax, sx, ry, sw, rh, text=txt, fc=fc, ec=ec, lw=1.25, fs=7.0,
                 fw="bold" if "Task" in txt or "SecHdr" in txt else "normal",
                 tc=BLACK if "Pad" not in txt else GRAY_TEXT, ls=ls)
-    ax.text(8.05, ry - 0.15, "offset 0x10 (tasks start)", ha="left", va="top",
+    ax.text(8.05, ry - 0.15, "offset 0x10 (H14+ tasks)", ha="left", va="top",
             fontsize=6.7, color=ORANGE_TEXT, fontweight="bold", family=MONO)
     ax.text(10.20, ry + rh + 0.11, "task_size == 0 → off += 16", ha="center", va="bottom",
             fontsize=6.7, color=GRAY_TEXT, family=MONO)
@@ -560,7 +560,7 @@ def gen_hardware_blocks_and_map():
          "Common Block (0x0000)  —  Shapes, ChannelCfg, ConvCfg, MacCfg (task_type / wino1d)",
          fc=ORANGE_LIGHT, ec=ORANGE, lw=1.4, fs=7.55, fw="bold", tc=ORANGE_TEXT, r=0.07)
     rbox(ax, 12.40, 8.22, 4.15, 0.56,
-         "CacheDMA / Telemetry (0x5900)\nH16+ only  ·  sync, ET, FL, backoff",
+         "CacheDMA / Telemetry (0x5900)\nH15+ only  ·  sync, ET, FL, backoff",
          fc=PURPLE_LIGHT, ec=PURPLE, lw=1.35, fs=7.2, fw="bold", tc=PURPLE, r=0.07, linespacing=1.25)
 
     # Subtle vertical control ticks down
@@ -657,7 +657,7 @@ def gen_hardware_blocks_and_map():
          ["0x0000", "0x0500", "0x0900", "0x0D00", "0x1100", "0x1500", "0x1900", "N/A"],
          "old window", AMBER_LIGHT, AMBER),
         ("H15\n(sub 6, ISA 8)",
-         ["0x0000", "0x4100", "0x4500", "0x4900", "0x4D00", "0x5100", "0x5500", "N/A"],
+         ["0x0000", "0x4100", "0x4500", "0x4900", "0x4D00", "0x5100", "0x5500", "0x5900"],
          "modern window", TEAL_LIGHT, TEAL),
         ("H16 – H19\n(sub 7–11, ISA 17–24)",
          ["0x0000", "0x4100", "0x4500", "0x4900", "0x4D00", "0x5100", "0x5500", "0x5900"],
@@ -691,7 +691,7 @@ def gen_hardware_blocks_and_map():
     # Bottom takeaway note (2 wrapped lines with clear margin below H16-H19 row)
     rbox(ax, 7.7, 0.78, 13.9, 0.68,
          "* H13 KernelDMA sits at byte 0x1F800 (word 0x7E00) → virtual register file must be ≥ 0x20000 words.\n"
-         "Only H14 uses 0x0500…0x1900; H15 already shares 0x4100…0x5500 with H16–H19.   Earlier docs wrongly cited ZinAneTd offsets (0x0140/0x0240/0x0340).",
+         "Only H14 uses 0x0500…0x1900; H15 already shares 0x4100…0x5900 (incl. CacheDMA) with H16–H19.   Earlier docs wrongly cited ZinAneTd offsets (0x0140/0x0240/0x0340).",
          fc=AMBER_LIGHT, ec=AMBER, lw=1.15, fs=7.05, tc="#78350F", r=0.06, linespacing=1.42)
 
     save_fig(fig, "hwx_hardware_blocks_and_map")
@@ -800,11 +800,11 @@ def gen_h16_control_registers():
         ],
     )
 
-    # 4. NE.MacCfg (0x4904, H16–H18 layout)
+    # 4. NE.MacCfg (0x4904 on H16–H18; 0x4908 on H19)
     reg_section(
         5.42,
-        "NE.MacCfg (H16–H18)",
-        "NE + 1 / 0x4904 (H19 differs)",
+        "NE.MacCfg (H16–H19)",
+        "NE + 1 / 0x4904 (H19: +2 / 0x4908)",
         GREEN,
         [
             {"hi": 26, "lo": 26, "label": "double_int8_en", "sub": "(req for U8)", "fc": RED_LIGHT, "ec": RED,
@@ -843,8 +843,8 @@ def gen_h16_control_registers():
              "pos": "above", "tier": 0, "x_shift": -0.35, "fs": 6.4},
             {"hi": 16, "lo": 16, "label": "src1", "sub": "(0:Pri 1:Tex)", "fc": PURPLE_LIGHT, "ec": PURPLE,
              "pos": "below", "tier": 0, "x_shift": -0.1, "fs": 6.4},
-            {"hi": 13, "lo": 12, "label": "nl", "sub": "(never seen ≠ 0)", "fc": GRAY_BOX, "ec": "#6B7280",
-             "pos": "above", "tier": 0, "x_shift": 0.15, "ls": "--", "fs": 6.3},
+            {"hi": 13, "lo": 12, "label": "nl", "sub": "(red post-op)", "fc": TEAL_LIGHT, "ec": TEAL,
+             "pos": "above", "tier": 0, "x_shift": -0.1, "ha": "right", "fs": 6.3},
             {"hi": 11, "lo": 11, "label": "red_keep", "fc": TEAL_LIGHT, "ec": TEAL,
              "pos": "above", "tier": 1, "x_shift": 0.25, "ha": "center", "fs": 6.1},
             {"hi": 10, "lo": 9, "label": "red_idx", "fc": TEAL_LIGHT, "ec": TEAL,
@@ -874,7 +874,7 @@ def gen_h16_control_registers():
             {"hi": 19, "lo": 16, "label": "src1_idx", "fc": BLUE_LIGHT, "ec": BLUE, "fs": 6.3},
             {"hi": 15, "lo": 15, "label": "c_to_w", "fc": AMBER_LIGHT, "ec": AMBER,
              "pos": "above", "tier": 0, "x_shift": -0.25, "fs": 6.3},
-            {"hi": 14, "lo": 12, "label": "nl", "fc": GRAY_BOX, "ec": "#6B7280", "ls": "--", "fs": 6.4},
+            {"hi": 14, "lo": 12, "label": "nl", "fc": TEAL_LIGHT, "ec": TEAL, "fs": 6.4},
             {"hi": 11, "lo": 11, "label": "red_keep", "fc": TEAL_LIGHT, "ec": TEAL,
              "pos": "above", "tier": 0, "x_shift": 0.0, "ha": "center", "fs": 6.1},
             {"hi": 10, "lo": 9, "label": "red_idx", "fc": TEAL_LIGHT, "ec": TEAL,
@@ -895,7 +895,7 @@ def gen_h16_control_registers():
     # Bottom clarification box (2 wrapped lines)
     rbox(ax, 7.8, 0.44, 14.9, 0.68,
          "Commonly confused pairs:   • Common.MacCfg (0x003C, task-level control) ≠ NE.MacCfg (0x4904, MAC/ALU control).   • PE_Config H16 ≠ H17–H19 (both layout and op table differ).\n"
-         "• Conv ReLU / Clamp lives in NE.MacCfg.nl_mode_ne (0x4904), and fused EW+ReLU lives in Common.MacCfg.task_type — PE.PE_Config.nl has never been observed non-zero in real .hwx captures.",
+         "• Conv ReLU / Clamp lives in NE.MacCfg.nl_mode_ne (0x4904; H19: 0x4908), and fused EW+ReLU lives in Common.MacCfg.task_type — PE.PE_Config.nl is a reduction post-process (1=Inv, 2=Rsqrt, 3=Sqrt).",
          fc=ORANGE_LIGHT, ec=ORANGE, lw=1.25, fs=6.9, tc=ORANGE_TEXT, r=0.07, linespacing=1.42)
 
     save_fig(fig, "hwx_h16_control_registers")

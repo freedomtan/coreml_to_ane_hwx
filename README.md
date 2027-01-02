@@ -43,9 +43,15 @@ And get results like
 Comprehensive guides and architecture deep dives are available in the [`docs/`](docs/) directory:
 
 - 📖 **[WORKFLOW_MLPACKAGE_TO_HWX_ANALYSIS.md](docs/WORKFLOW_MLPACKAGE_TO_HWX_ANALYSIS.md)**: End-to-end compilation pipeline walkthrough (PyTorch/TensorFlow $\rightarrow$ CoreML `.mlpackage` $\rightarrow$ `.mlmodelc` $\rightarrow$ MIL $\rightarrow$ `.hwx` generation and parsing).
-- 📖 **[GUIDE_ANE_HWX_FORMAT.md](docs/GUIDE_ANE_HWX_FORMAT.md)**: Comprehensive architectural reference on the `.hwx` Mach-O container, task descriptor headers, and instruction stream formatting across generations (H11–H19).
+- 📖 **[GUIDE_ANE_HWX_FORMAT.md](docs/GUIDE_ANE_HWX_FORMAT.md)**: Comprehensive architectural reference on the `.hwx` Mach-O container, task descriptor headers, and instruction stream formatting across generations (H13–H19).
+- 📖 **[GUIDE_ANE_FEATURE_SUPPORT_BY_GENERATION.md](docs/GUIDE_ANE_FEATURE_SUPPORT_BY_GENERATION.md)**: Per-generation feature support matrix and compiler setter timeline across ANE ISA versions.
 - 📖 **[GUIDE_H18G_H19_BONDED_NETWORKS.md](docs/GUIDE_H18G_H19_BONDED_NETWORKS.md)**: Architectural analysis of the major shift in H18g/H19: dual-network bundling (`main__nonbonded` + `main__bonded`), cooperative multi-engine execution across ANE 0/1, 2D spatial DAG slicing, and the new `__RUNTIME` segment.
 - 📖 **[GUIDE_ANE_WINOGRAD.md](docs/GUIDE_ANE_WINOGRAD.md)**: Decompiled validation logic for 1D/2D Winograd convolution — allowed kernel/stride shapes, the fp8/UINT8 weight-format exclusions, per-generation support history, and the compiler's cost-model decision logic for when Winograd is actually used.
+- 📖 **[ANE_RCAS_ARCHITECTURE_REPORT.md](docs/ANE_RCAS_ARCHITECTURE_REPORT.md)**: Reverse-engineering report on the Neural Engine RCAS (`OpMode=5`) compiler pipeline and `RcasConfig` bitfields.
+- 📖 **[ANE_A19_PRO_OP_CATALOG.md](docs/ANE_A19_PRO_OP_CATALOG.md)**: CoreML MIL and MPSGraph direct-to-ANE op support catalog on A19 Pro (`h18p`).
+- 📖 **[ANALYSIS_UAF_FM_GenerativeModels_binary_0.md](docs/ANALYSIS_UAF_FM_GenerativeModels_binary_0.md)**: Analysis of Apple's on-device Foundation Models `binary_0.hwx` compiled ANE graph.
+- 📖 **[INVESTIGATION_PE_CONDITION_ENCODING.md](docs/INVESTIGATION_PE_CONDITION_ENCODING.md)**: Derivation and verification of Planar Engine `cond` encoding and follow-up resolution of `PE_Config.nl`.
+- 📖 **[INVESTIGATION_TD_HEADER_EVENT_LOGGING.md](docs/INVESTIGATION_TD_HEADER_EVENT_LOGGING.md)**: Reverse-engineering of the task descriptor header event-logging masks and `aned` Mach-O patching path.
 - 📖 **[HOWTO_VERIFY_H18G_ISA_AND_SUBTYPE.md](docs/HOWTO_VERIFY_H18G_ISA_AND_SUBTYPE.md)**: Step-by-step reverse-engineering guide explaining how to discover and verify `h18g`'s true CPU subtype and ISA version.
   > [!NOTE]
   > **Why a dedicated guide for H18g?**

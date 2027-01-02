@@ -19,7 +19,7 @@ Key highlights:
    - **24 Dialect / Frontend-Internal Ops**: Intermediate representations specific to Torch/TF converters (e.g. `torch_tensor_assign`, `tf_lstm_block`).
 2. **MPSGraph Direct ANE Compilation**:
    - Demonstrated that `MetalPerformanceShadersGraph` (MPSGraph) can bypass CoreML entirely to generate native ANE `.hwx` packages via `MPSGraphDeviceDescriptor` (`@[@(0), @(6), @"h18p"]`) and `serializeToMPSGraphPackageAtURL:`.
-   - **18 / 18 tested MPSGraph operations compiled to native `binary_0.hwx`** on ANE, including INT8 & FP8 (`Float8_e4m3fn`) quantization and Scaled Dot-Product Attention (SDPA).
+   - **55 / 75 tested MPSGraph operations compiled to native `binary_0.hwx`** (with 20 GPU fallbacks and 0 fatal compiler errors; see §3.2) on ANE, including INT8 & FP8 (`Float8_e4m3fn`) quantization and Scaled Dot-Product Attention (SDPA).
 3. **Hardware & Register Allocation Constraints Discovered**:
    - **Spatial 4D & Channel Alignment**: Elementwise and activation operations on `h18p` require 4D tensors with channel dimensions divisible by 16 (`C % 16 == 0`). Non-conforming flat shapes fail in the Register Allocator (`Invalid schedule in RA: span must be 0 for result`).
    - **Compiler Optimization Flag (`-O`)**: Disabling optimizations (`DisableOptimizations=1`) causes compiler validation failures on complex operations (such as SDPA and certain activations). Always compile with default/O1 optimization enabled.
@@ -36,7 +36,7 @@ The following operations compile directly into native `.hwx` tasks on `h18p`:
 | Category | Supported Operations |
 | :--- | :--- |
 | **Activations** | `abs`, `celu`, `clip`, `elu`, `erf`, `exp`, `exponential`, `gelu`, `hard_sigmoid`, `linear_activation`, `log`, `log_sigmoid`, `leaky_relu`, `prelu`, `relu`, `relu6`, `scaled_dot_product_attention`, `sigmoid`, `sign`, `silu`, `softmax`, `softplus`, `softsign`, `threshold` |
-| **Arithmetic & Math** | `add`, `sub`, `mul`, `real_div`, `floor_div`, `maximum`, `minimum`, `pow`, `rsqrt`, `sqrt`, `square`, `inverse`, `round`, `floor`, `ceil`, `clip`, `mod` (fallback) |
+| **Arithmetic & Math** | `add`, `sub`, `mul`, `real_div`, `floor_div`, `maximum`, `minimum`, `pow`, `rsqrt`, `sqrt`, `square`, `inverse`, `round`, `floor`, `ceil`, `mod` (fallback) |
 | **Comparison & Logic** | `equal`, `greater`, `greater_equal`, `less`, `less_equal`, `not_equal`, `logical_not`, `logical_and` |
 | **Convolutions & Linear** | `conv`, `conv_transpose`, `linear`, `matmul` |
 | **Normalizations** | `batch_norm`, `instance_norm`, `layer_norm` |

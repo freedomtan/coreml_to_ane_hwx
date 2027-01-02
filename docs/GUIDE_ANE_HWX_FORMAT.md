@@ -52,7 +52,7 @@ Apple updates the ANE hardware with almost every new chip. The architecture vers
 
 ### Feature Timeline by Generation
 
-For the full per-ISA feature matrix (`ZinAneTd<Nu>::Set*` disassembly across 106 setters) and deep-dives on individual subsystems, see:
+For the full per-ISA feature matrix (`ZinAneTd<Nu>::Set*` disassembly across 112 setters) and deep-dives on individual subsystems, see:
 - [`GUIDE_ANE_FEATURE_SUPPORT_BY_GENERATION.md`](GUIDE_ANE_FEATURE_SUPPORT_BY_GENERATION.md) — complete per-generation feature table & future ISA targets (`v26`–`v36`)
 - [`GUIDE_ANE_WINOGRAD.md`](GUIDE_ANE_WINOGRAD.md) — 1D/2D Winograd, `DoubleInt8`, `HalfWU`, and `DoubleMacMode`
 - [`GUIDE_H18G_H19_BONDED_NETWORKS.md`](GUIDE_H18G_H19_BONDED_NETWORKS.md) — H18g/H19 dual bonded + nonbonded networks

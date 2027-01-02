@@ -79,42 +79,23 @@ ICF-folding patterns suggest these four cluster into two pairs rather than four 
 
 #### What's new at each version (relative to H19 / v24)
 
-Determined the same way as the rest of this document: comparing `ZinAneTd<Nu>::Set*` disassembly across versions, plus a direct diff of which setter *names* exist at all at each version vs. every H11-H19 version combined.
+Determined the same way as the rest of this document: comparing `ZinAneTd<Nu>::Set*` disassembly across versions, plus a direct diff of which setter *names* exist at all at each version vs. every H11-H19 version combined. For the full register block map, reordered TD header layout, bitfield encodings, and complete `STUB`/`REAL`/`NONE` delta table, see **[GUIDE_ANE_FUTURE_ISA_V26_V36.md](GUIDE_ANE_FUTURE_ISA_V26_V36.md)**.
 
-| Version | New setter names (never seen at H11-H19) | Previously-dead features that activate |
+| Version | New / Changed Architecture & Setters (vs. `v24`) | Previously-dead features that activate |
 | :--- | :--- | :--- |
-| **v26** | none | none — identical feature surface to v24; likely a die/config sibling rather than a real step forward |
-| **v28** | 19 new setters — see below | `NEInputTranspose`, `ReswizzleConfigEn`, `ReswizzleConfigKernelTranspose` (all permanently `STUB` "not supported" since H11 through H19) |
-| **v31** | none | keeps v28's three activations real; otherwise no further change vs v28 — looks like v28's successor/refinement, not its own wave |
-| **v36** | 4 new setters — see below | `2DWinogradMode`, `DP2AddMode` (both permanently `STUB` "not supported" since H11 through v31) |
-
-**v28's 19 new setters — a "UserSlot" DMA addressing layer**, spanning CCDMA, Kernel DMA, and all three Tile DMA engines:
-- `SetCcdmaSrcUserSlotDim`, `SetCcdmaSrcUserSlotId`, `SetCcdmaSrcUserSlotMode`
-- `SetCcdmaDstUserSlotDim`, `SetCcdmaDstUserSlotId`, `SetCcdmaDstUserSlotMode`
-- `SetKernelDmaSrcUserSlotId`, `SetKernelDmaSrcUserSlotCoeffMode`
-- `SetTileDmaDstUserSlotDim`, `SetTileDmaDstUserSlotId`, `SetTileDmaDstUserSlotMode`
-- `SetTileDmaSrc1UserSlotDim`, `SetTileDmaSrc1UserSlotId`, `SetTileDmaSrc1UserSlotMode`
-- `SetTileDmaSrc2UserSlotDim`, `SetTileDmaSrc2UserSlotId`, `SetTileDmaSrc2UserSlotMode`
-- `SetTileDmaSrc2WaitEventAddr`, `SetTileDmaSrc2WaitEventValue`
-
-This reads as an indirect "user slot" indexing scheme added across essentially every DMA engine at once, plus an explicit wait-event address/value pair specifically for `TileDmaSrc2` (the other DMA engines don't gain a wait-event setter at v28, only Src2 does).
-
-**v36's 4 new setters — 4D strided addressing for TileDmaSrc2**:
-- `SetTileDmaSrc2ChannelStride`, `SetTileDmaSrc2DepthStride`, `SetTileDmaSrc2GroupStride`, `SetTileDmaSrc2RowStride`
-
-Curiosity: these exact setter names also exist at the unexplained `v1` (also recorded in `hwx_dump/feature_support.csv`'s `unmapped_isa_versions_seen` column) and nowhere in between — the idea appears to have existed early, been dropped, and been revived at v36.
-
-**Two long-dead features finally ship at v36**: `Set2DWinogradMode` and `SetDP2AddMode` had asserted "not supported" unconditionally on every version from H11 through v31 (part of this doc's "Permanently dead API surface" list above) — at v36 they become genuine `REAL` implementations for the first time.
-
-**DoubleMacMode gets promoted to a first-class, dedicated feature at v36.** Unlike the two features above, `double_mac_en` wasn't dead before v36 — it's been a real hardware bit since v20 (H18), but only as an incidental cross-check inside `ValidateOnTheFlySparseEncoding`. v36 adds `ZinValidateTd<36u>::ValidateDoubleMacMode`, a genuinely new dedicated validator with its own format contract (INT8-class only — it hard-rejects `FP16`/`BF16`) — see the curated table above and [GUIDE_ANE_WINOGRAD.md](GUIDE_ANE_WINOGRAD.md) for the `winograd2d_en` interaction found inside it.
+| **v26** | Shrinks `KernelDMASrc` from **16 to 4 coeff channels** (`-36w`); removes bonded-ANE sync (`Publish`/`Rdtid*` absent; `Ldtid*` stubbed; `GetXtde` = 0) | none — compact single-ANE sibling of `v24` |
+| **v28** | Reordered TD header (`TaskSize` at `+0x6`, `ctrl` at `+0x8`), embedded **CCDMA (`0x5C00`)**, 19-setter **`UserSlot`** indirect DMA + `TileDMASrc2WaitEvent*`, `TileDMADst` atomics, `WaitEvent*`, `SSM_Diminutive`, 1-bit `SetKernelFmtMx`, `KernelDmaSrcInputPlaneStride` | `NEInputTranspose`, `ReswizzleConfigEn`, `ReswizzleConfigKernelTranspose` (and `ReswizzleConfigInputInterleave`/`KernelBitDepth`) |
+| **v31** | Bonded-ANE consolidation of `v28`: keeps reordered TD header, `ReswizzleConfig`, `SSM_Diminutive`, `InputPlaneStride`; **restores bonded `Publish`/`Rdtid*`/`Ldtid*`/`XTDE`**; drops CCDMA, `UserSlot`, atomics, `WaitEvent`, 1-bit `KernelFmtMx` | inherits `v28`'s `NEInputTranspose` and `ReswizzleConfig*` |
+| **v36** | Native **Microscaling (`MX`)** 4-bit `Common.ChCfg` (8 MX formats) + L2/KDMA scale DMA, 2-bit `SetKernelFmtMx`, 64-bit **`TileDMASrc2` 4D strides**, `ValidateDoubleMacMode` + `ValidateBf16UnityKernelMode` | `2DWinogradMode`, `DP2AddMode` (both permanently `STUB` "not supported" since H11 through `v31`) |
 
 ### Summary
 
 | | v26 | v28 | v31 | v36 |
 | :--- | :--- | :--- | :--- | :--- |
-| New DMA addressing setters | — | UserSlot layer (19 setters, CCDMA + Kernel DMA + all Tile DMA) | — | TileDmaSrc2 4D stride (4 setters) |
-| Dead features revived | — | `NEInputTranspose`, `ReswizzleConfigEn`, `ReswizzleConfigKernelTranspose` | (inherits v28's) | `2DWinogradMode`, `DP2AddMode` |
-| Relationship to neighbors | sibling of v24/v28 | own wave | successor of v28 | own wave |
+| **TD Header / Bonded Sync** | H16–H19 header; unbonded (4-ch KDMA) | Reordered (`+0x6`/`+0x8`); unbonded | Reordered (`+0x6`/`+0x8`); **bonded** | Reordered (`+0x6`/`+0x8`); **bonded** |
+| **DMA / Addressing** | 4-ch `KernelDMASrc` | CCDMA (`0x5C00`), `UserSlot` (19 setters), atomics, `WaitEvent` | Standard 16-ch KDMA + `InputPlaneStride` | MX scale L2/KDMA strides + `TileDMASrc2` 4D strides |
+| **Dead features revived** | — | `NEInputTranspose`, `ReswizzleConfig*` | (inherits `v28`'s) | `2DWinogradMode`, `DP2AddMode` |
+| **Relationship to neighbors** | compact unbonded sibling of `v24` | unbonded/CCDMA wave | bonded consolidation of `v28` | MX + Winograd2D + DP2Add wave |
 
 ## Full Table
 

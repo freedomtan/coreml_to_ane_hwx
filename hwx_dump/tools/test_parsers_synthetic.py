@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
-"""Synthetic H16/H18/H19 Mach-O .hwx regression test for Python, JS, and C parsers.
+"""Synthetic H14/H16/H18/H19 Mach-O .hwx regression test for Python, JS, and C parsers.
 
 Builds minimal in-memory Mach-O 64 .hwx fixtures covering:
+  - H14 (subtype 5): 32-byte header (TDE=0) and 36-byte header (TDE=1 with
+    Header[6] live_outs, Header[7] ctrl_flags, Header[8] dtid)
   - H16 (subtype 7): Common dims, ConvCfg, NE KernelCfg/RcasConfig/RoundModeCfg,
     TileDMA Src1Fmt/DstFmt, CacheDMA
   - H18 (subtype 10): E4M3 ChCfg/KernelCfg/TileDMA, HalfWUMode=1, PalBlkSz=2,
@@ -48,20 +50,34 @@ def make_dense_task(
     ctrl_flags=0,
     dtid=None,
 ):
-    """Build one 16-byte-aligned H16+ task descriptor."""
+    """Build one 16-byte-aligned H14+ task descriptor."""
     tde = (ctrl_flags >> 1) & 1
-    hdr_words = [
-        0,  # placeholder for (task_size << 16) | tid
-        exe_cycles & 0xFFFF,
-        0,  # log_events
-        0,  # exceptions
-        0,  # debug_log_events
-        0,  # debug_exceptions
-        0,  # dram_log_events
-        live_outs & 0xFFFFFFFF,
-    ]
-    if subtype >= 7:
-        hdr_words.append(ctrl_flags & 0xFFFFFFFF)
+    if subtype in (5, 6):
+        hdr_words = [
+            0,  # placeholder for (task_size << 16) | tid
+            exe_cycles & 0xFFFF,
+            0,  # log_events
+            0,  # exceptions
+            0,  # debug_log_events
+            0,  # debug_exceptions
+            live_outs & 0xFFFFFFFF,
+            ctrl_flags & 0xFFFFFFFF,
+        ]
+        if tde:
+            assert dtid is not None
+            hdr_words.append(dtid & 0xFFFF)
+    else:
+        hdr_words = [
+            0,  # placeholder for (task_size << 16) | tid
+            exe_cycles & 0xFFFF,
+            0,  # log_events
+            0,  # exceptions
+            0,  # debug_log_events
+            0,  # debug_exceptions
+            0,  # dram_log_events
+            live_outs & 0xFFFFFFFF,
+            ctrl_flags & 0xFFFFFFFF,
+        ]
         if tde:
             assert dtid is not None
             hdr_words.append(dtid & 0xFFFF)
@@ -118,6 +134,34 @@ def build_macho_hwx(subtype, tasks_bytes):
     )
     prefix = header + seg + sect
     return prefix + b"\x00" * (text_offset - len(prefix)) + section_data
+
+
+def make_h14_fixture():
+    s0 = dense_insn(0x0000, [
+        32 | (16 << 16),  # InDim W=32 H=16
+        0,                # InDep D=0
+        0x2A,             # ChCfg FP16
+        8,                # InCh C=8
+        16,               # OutCh C=16
+        32 | (16 << 16),  # OutDim W=32 H=16
+        0,                # OutDep D=0
+        0,
+        0,
+    ])
+    t0 = make_dense_task(1, 5, s0, live_outs=0x00000003, ctrl_flags=1 | (1 << 16))
+    s1 = dense_insn(0x0000, [
+        16 | (8 << 16),   # InDim W=16 H=8
+        0,                # InDep D=0
+        0x2A,             # ChCfg FP16
+        16,               # InCh C=16
+        32,               # OutCh C=32
+        16 | (8 << 16),   # OutDim W=16 H=8
+        0,                # OutDep D=0
+        0,
+        0,
+    ])
+    t1 = make_dense_task(2, 5, s1, live_outs=0x00000001, ctrl_flags=1 | (1 << 1) | (1 << 16), dtid=0x0007)
+    return build_macho_hwx(5, [t0, t1])
 
 
 def make_h16_fixture():
@@ -246,6 +290,7 @@ def main():
     with tempfile.TemporaryDirectory() as tmpdir:
         tmp = pathlib.Path(tmpdir)
         fixtures = {
+            "h14": (tmp / "h14.hwx", make_h14_fixture()),
             "h16": (tmp / "h16.hwx", make_h16_fixture()),
             "h18": (tmp / "h18.hwx", make_h18_fixture()),
             "h19": (tmp / "h19.hwx", make_h19_fixture()),
@@ -254,6 +299,15 @@ def main():
             p.write_bytes(data)
 
         text_checks = {
+            "h14": [
+                "ENE: 1",
+                "TSR: 1 TDE: 0 LiveOuts=0x00000003",
+                "InDim : W=32 H=16 C=8 D=0",
+                "OutDim: W=32 H=16 C=16 D=0",
+                "TSR: 1 TDE: 1 LiveOuts=0x00000001 DTID: 0x0007",
+                "InDim : W=16 H=8 C=16 D=0",
+                "OutDim: W=16 H=8 C=32 D=0",
+            ],
             "h16": [
                 "InDim     : W=64 H=32 C=16 D=0 Type=",
                 "OutDim    : W=64 H=32 C=32 D=0 Type=",
@@ -305,7 +359,15 @@ def main():
             for idx, t in enumerate(js["tasks"]):
                 assert not t["unkRegs"], f"js/{name} task {idx} had Unknown Block: {t['unkRegs']}"
 
-            if name == "h16":
+            if name == "h14":
+                t0, t1 = js["tasks"]
+                assert t0["tde"] == 0 and t0["liveOuts"] == 3
+                assert t0["inDim"] == {"W": 32, "H": 16, "C": 8, "D": 0}
+                assert t0["outDim"] == {"W": 32, "H": 16, "C": 16, "D": 0}
+                assert t1["tde"] == 1 and t1["dtid"] == 7 and t1["liveOuts"] == 1
+                assert t1["inDim"] == {"W": 16, "H": 8, "C": 16, "D": 0}
+                assert t1["outDim"] == {"W": 16, "H": 8, "C": 32, "D": 0}
+            elif name == "h16":
                 t0 = js["tasks"][0]
                 assert t0["inDim"] == {"W": 64, "H": 32, "C": 16, "D": 0}
                 assert t0["outDim"] == {"W": 64, "H": 32, "C": 32, "D": 0}
@@ -334,7 +396,7 @@ def main():
                 assert t1["kdmaCount"] >= 2
 
         mode = "Python + JS + Objective-C" if has_c else "Python + JS"
-        print(f"Synthetic regression suite passed ({mode}, 3 architectures: H16/H18/H19).")
+        print(f"Synthetic regression suite passed ({mode}, 4 architectures: H14/H16/H18/H19).")
 
 
 if __name__ == "__main__":

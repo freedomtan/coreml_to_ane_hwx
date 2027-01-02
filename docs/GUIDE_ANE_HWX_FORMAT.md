@@ -168,14 +168,15 @@ If your parser reads Word 0 of a task block and finds `task_size === 0`, it mean
 
 ### 1. H14+ Task Descriptor Header (32, 36, or 40 bytes)
 The header size depends on the hardware generation and `ctrl_flags.tde`:
-* **H14 / H15**: 32 bytes (8 words, `Header[0..7]`). The instruction stream starts at **word 8**. There is no `ctrl_flags` word.
-* **H16+ (`tde == 0`)**: 36 bytes (9 words, `Header[0..8]`). `Header[8]` is `ctrl_flags`; the instruction stream starts at **word 9**.
+* **H14 / H15 (`tde == 0`)**: 32 bytes (8 words, `Header[0..7]`, where `Header[6]` is `live_outs` and `Header[7]` is `ctrl_flags`). The instruction stream starts at **word 8**.
+* **H14 / H15 (`tde == 1`)**: 36 bytes (9 words, `Header[0..8]`). `ZinAneTd<11u>::SetField` writes `tde` (`TdField 5`) into `Header[7]` bit 1 and the 16-bit `dtid` (`TdField 8`) into `Header[8]` (`0x020`); the instruction stream starts at **word 9**. (`SetLdtid` and `SetLdtidForKernelDmaSrc` are `ZinAssertImpl` reject stubs on H14/H15/H16 and first become real at H19 `v24`.)
+* **H16+ (`tde == 0`)**: 36 bytes (9 words, `Header[0..8]`, where `Header[6]` is `dram_log_events`, `Header[7]` is `live_outs`, and `Header[8]` is `ctrl_flags`). The instruction stream starts at **word 9**.
 * **H16+ (`tde == 1`)**: 40 bytes (10 words, `Header[0..9]`). `Header[9]` (`0x024`) holds the optional 16-bit `dtid` (Dependent Task ID, `[15:0]`); the instruction stream starts at **word 10** (`0x028`).
 
 > [!IMPORTANT]
-> **Conditional `Header[9] = dtid` (verified against 70 standalone `.hwx` files and an M6 H18g `.hwx` binary).** Earlier revisions unconditionally described a 40-byte H16+ header ending in `dtid` at `Header[9]`, which silently dropped the first instruction (typically the 16-word KernelDMA burst) on standalone models where `tde == 0`. Later checking of a 1 GB M6 H18g `.hwx` binary (1,734,204 tasks) revealed `130,944` tasks with `ctrl_flags.tde == 1` that **do** carry a 16-bit `dtid` word at `Header[9]` (`0x024`, upper 16 bits always 0), pushing the instruction stream to **word 10**. Always gate `Header[9]` / `start_word` on `ctrl_flags.tde`.
+> **Conditional `dtid` word (verified against 70 standalone `.hwx` files and an M6 H18g `.hwx` binary).** Earlier revisions unconditionally described a 40-byte H16+ header ending in `dtid` at `Header[9]`, which silently dropped the first instruction (typically the 16-word KernelDMA burst) on standalone models where `tde == 0`. Later checking of a 1 GB M6 H18g `.hwx` binary (1,734,204 tasks) revealed `130,944` tasks with `ctrl_flags.tde == 1` that **do** carry a 16-bit `dtid` word at `Header[9]` (`0x024`, upper 16 bits always 0), pushing the instruction stream to **word 10**. Always gate the optional `dtid` word / `start_word` on `ctrl_flags.tde`.
 >
-> `ane_header_h16_t` (via `literate/td_header.lit.md`), `hwx_parsing.m`, `hwx_parsing.py`, and `hwx_dump_js/hwx_parser.js` handle both 36-byte (`tde == 0`) and 40-byte (`tde == 1`) H16+ headers, as well as 32-byte H14/H15 headers without `ENE`/`TSR`/`TDE`.
+> `ane_header_h16_t` (via `literate/td_header.lit.md`), `hwx_parsing.m`, `hwx_parsing.py`, and `hwx_dump_js/hwx_parser.js` handle both 36-byte (`tde == 0`) and 40-byte (`tde == 1`) H16+ headers, as well as 32-byte (`tde == 0`) and 36-byte (`tde == 1`) H14/H15 headers (`Header[6]` `live_outs`, `Header[7]` `ctrl_flags`, conditional `Header[8]` `dtid`).
 
 #### C Structural Representation:
 <!-- LIT:BEGIN(ane_header_h16_doc) -->

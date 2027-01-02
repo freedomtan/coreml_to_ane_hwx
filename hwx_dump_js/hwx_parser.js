@@ -484,8 +484,9 @@ const _lazyStateH13 = {
 
 function replayH14PlusRegisters(view, taskOffset, taskSizeWords, cpusubtype, state) {
   state.subtype = cpusubtype;
-  const hasDtid = (cpusubtype >= 7) && (((view.getUint32(taskOffset + 32, true) >> 1) & 1) === 1);
-  const startWord = (cpusubtype === 5 || cpusubtype === 6) ? 8 : (hasDtid ? 10 : 9);
+  const isH14H15 = (cpusubtype === 5 || cpusubtype === 6);
+  const hasDtid = (((view.getUint32(taskOffset + (isH14H15 ? 28 : 32), true) >> 1) & 1) === 1);
+  const startWord = (isH14H15 ? 8 : 9) + (hasDtid ? 1 : 0);
   let i = startWord;
   while (i < taskSizeWords) {
     const header = view.getUint32(taskOffset + i * 4, true);
@@ -563,27 +564,31 @@ function decodeInstructionStream(view, taskOffset, taskSizeWords, cpusubtype, sc
 
   // Read Universal Header (32 bytes on H14/H15, 36 bytes on H16+)
   // LIT:BEGIN(td_header_h16_read)
+  const isH14H15 = (cpusubtype === 5 || cpusubtype === 6);
   const tid_and_size = view.getUint32(taskOffset + 0, true);
   const exe_cycles_raw = view.getUint32(taskOffset + 4, true);
   const log_events = view.getUint32(taskOffset + 8, true) & 0xFFFFFF;
   const exceptions = view.getUint32(taskOffset + 12, true) & 0xFFFFFF;
   const debug_log_events = view.getUint32(taskOffset + 16, true) & 0xFFFFFF;
   const debug_exceptions = view.getUint32(taskOffset + 20, true) & 0xFFFFFF;
-  const dram_log_events = view.getUint32(taskOffset + 24, true) & 0xFFFFFF;
-  const live_outs = view.getUint32(taskOffset + 28, true);
-  const ctrl_flags = (cpusubtype >= 7) ? view.getUint32(taskOffset + 32, true) : undefined;
+  const dram_log_events = isH14H15 ? 0 : (view.getUint32(taskOffset + 24, true) & 0xFFFFFF);
+  const live_outs = view.getUint32(taskOffset + (isH14H15 ? 24 : 28), true);
+  const ctrl_flags = view.getUint32(taskOffset + (isH14H15 ? 28 : 32), true);
 
   const tid = tid_and_size & 0xFFFF;
   const task_size = (tid_and_size >> 16) & 0x7FF;
   const exe_cycles = exe_cycles_raw & 0xFFFF;
-  const tsr = (ctrl_flags !== undefined) ? (ctrl_flags & 0x1) : undefined;
-  const tde = (ctrl_flags !== undefined) ? ((ctrl_flags >> 1) & 0x1) : undefined;
-  const prefetch_dma_en = (ctrl_flags !== undefined) ? ((ctrl_flags >> 3) & 0x1) : undefined;
-  const trace_en = (ctrl_flags !== undefined) ? ((ctrl_flags >> 4) & 0x1) : undefined;
-  const ldtid_rdtid_en = (ctrl_flags !== undefined) ? ((ctrl_flags >> 5) & 0x1) : undefined;
-  const publish = (ctrl_flags !== undefined) ? ((ctrl_flags >> 6) & 0x1) : undefined;
-  const ene = (ctrl_flags !== undefined) ? ((ctrl_flags >> 16) & 0x7) : undefined;
-  const dtid = (tde === 1) ? (view.getUint32(taskOffset + 36, true) & 0xFFFF) : undefined;
+  const tsr = ctrl_flags & 0x1;
+  const tde = (ctrl_flags >> 1) & 0x1;
+  const prefetch_dma_en = (ctrl_flags >> 3) & 0x1;
+  const trace_en = (ctrl_flags >> 4) & 0x1;
+  const ldtid_rdtid_en = (ctrl_flags >> 5) & 0x1;
+  const publish = (ctrl_flags >> 6) & 0x1;
+  const ene = (ctrl_flags >> 16) & 0x7;
+  const dtidOff = isH14H15 ? 32 : 36;
+  const dtid = (tde === 1 && taskOffset + dtidOff + 4 <= view.byteLength)
+    ? (view.getUint32(taskOffset + dtidOff, true) & 0xFFFF)
+    : undefined;
   // LIT:END(td_header_h16_read)
 
   replayH14PlusRegisters(view, taskOffset, taskSizeWords, cpusubtype, runningState);

@@ -2815,10 +2815,14 @@ static void parse_instruction_stream_h16(const uint8_t *ptr, uint32_t offset,
   const uint32_t *words = (const uint32_t *)(ptr + offset);
   int num_words = (hdr->task_size * 4) / 4;
 
-  // H14 (subtype 5) and H15 (subtype 6) instruction stream starts at Word 8 (offset 32).
+  // H14 (subtype 5) and H15 (subtype 6) instruction stream starts at Word 8 (offset 32),
+  // or Word 9 (offset 36) when ctrl_flags (Header[7]) has tde == 1 (Header[8] is dtid).
   // H16+ instruction stream starts at Word 9 (offset 36), or Word 10 (offset 40) when
-  // ctrl_flags.tde == 1 adds the optional Header[9] dtid word.
-  int i = (state->subtype == 5 || state->subtype == 6) ? 8 : (hdr->ctrl_flags.tde ? 10 : 9);
+  // ctrl_flags (Header[8]) has tde == 1 (Header[9] is dtid).
+  int is_h14_h15 = (state->subtype == 5 || state->subtype == 6);
+  uint32_t ctrl_word = words[is_h14_h15 ? 7 : 8];
+  int has_tde = (ctrl_word >> 1) & 1;
+  int i = (is_h14_h15 ? 8 : 9) + has_tde;
 
   while (i < num_words) {
     uint32_t header = words[i++];
@@ -3003,29 +3007,35 @@ void decode_ane_td_m4(const uint8_t *ptr, size_t total_len, uint32_t subtype,
       uint32_t size_bytes = m4h->task_size * 4;
       printf("      [ANE Task %d (Stream %d) @ 0x%x] (Size: 0x%x bytes)\n", task_idx++,
              stream_idx, offset, size_bytes);
-      if (subtype >= 7) {
-        printf("        TID: 0x%04x TaskSize: 0x%x ExeCycles: %u ENE: %u\n",
-               m4h->tid, m4h->task_size, m4h->exe_cycles, m4h->ctrl_flags.ene);
-      } else {
-        printf("        TID: 0x%04x TaskSize: 0x%x ExeCycles: %u\n",
-               m4h->tid, m4h->task_size, m4h->exe_cycles);
-      }
+      uint32_t ene_val = (((const uint32_t *)(ptr + offset))[(subtype == 5 || subtype == 6) ? 7 : 8] >> 16) & 7;
+      printf("        TID: 0x%04x TaskSize: 0x%x ExeCycles: %u ENE: %u\n",
+             m4h->tid, m4h->task_size, m4h->exe_cycles, ene_val);
 // LIT:BEGIN(td_header_h16_print)
+const uint32_t *hdr_words = (const uint32_t *)(ptr + offset);
+int is_h14_h15 = (subtype == 5 || subtype == 6);
+uint32_t dram_log = is_h14_h15 ? 0 : m4h->dram_log_events;
+uint32_t live_outs = is_h14_h15 ? hdr_words[6] : m4h->live_outs;
+uint32_t ctrl_word = hdr_words[is_h14_h15 ? 7 : 8];
+uint32_t tsr = ctrl_word & 1;
+uint32_t tde = (ctrl_word >> 1) & 1;
+uint32_t prefetch_dma_en = (ctrl_word >> 3) & 1;
+uint32_t trace_en = (ctrl_word >> 4) & 1;
+uint32_t ldtid_rdtid_en = (ctrl_word >> 5) & 1;
+uint32_t publish = (ctrl_word >> 6) & 1;
+size_t dtid_off = is_h14_h15 ? 32 : 36;
 printf("        LogEvents: 0x%06x DebugLogEvents: 0x%06x DramLogEvents: 0x%06x Exceptions: 0x%06x\n",
-       m4h->log_events, m4h->debug_log_events, m4h->dram_log_events, m4h->exceptions);
-if (subtype >= 7) {
-  printf("        TSR: %d TDE: %d", m4h->ctrl_flags.tsr, m4h->ctrl_flags.tde);
-  if (m4h->ctrl_flags.prefetch_dma_en) printf(" PrefetchDMA=1");
-  if (m4h->ctrl_flags.trace_en) printf(" TraceEn=1");
-  if (m4h->ctrl_flags.ldtid_rdtid_en) printf(" LdtidRdtid=1");
-  if (m4h->ctrl_flags.publish) printf(" Publish=1");
-  if (m4h->live_outs) printf(" LiveOuts=0x%08x", m4h->live_outs);
-  if (m4h->ctrl_flags.tde && offset + 40 <= total_len) {
-    uint32_t dtid = *(const uint32_t *)(ptr + offset + 36) & 0xFFFF;
-    printf(" DTID: 0x%04x", dtid);
-  }
-  printf("\n");
+       m4h->log_events, m4h->debug_log_events, dram_log, m4h->exceptions);
+printf("        TSR: %u TDE: %u", tsr, tde);
+if (prefetch_dma_en) printf(" PrefetchDMA=1");
+if (trace_en) printf(" TraceEn=1");
+if (ldtid_rdtid_en) printf(" LdtidRdtid=1");
+if (publish) printf(" Publish=1");
+if (live_outs) printf(" LiveOuts=0x%08x", live_outs);
+if (tde && offset + dtid_off + 4 <= total_len) {
+  uint32_t dtid = *(const uint32_t *)(ptr + offset + dtid_off) & 0xFFFF;
+  printf(" DTID: 0x%04x", dtid);
 }
+printf("\n");
       // LIT:END(td_header_h16_print)
     } else {
       task_idx++;

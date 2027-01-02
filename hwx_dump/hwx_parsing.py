@@ -2624,12 +2624,19 @@ def decode_ane_td_m4(section_data, subtype, dump_reg_blocks, dump_json):
     hdr_size = 32 if subtype in (5, 6) else 36
     while offset + hdr_size <= total_len:
         # LIT:BEGIN(td_header_h16_unpack)
-        if subtype in (5, 6):
+        is_h14_h15 = subtype in (5, 6)
+        if is_h14_h15:
             h = struct.unpack_from("<4H 6I", section_data, offset)
-            ctrl_flags = None
+            dram_log_events = 0
+            live_outs = h[8]
+            ctrl_flags = h[9]
+            dtid_off = 32
         else:
             h = struct.unpack_from("<4H 6I I", section_data, offset)
+            dram_log_events = h[8] & 0xFFFFFF
+            live_outs = h[9]
             ctrl_flags = h[10]
+            dtid_off = 36
         tid = h[0]
         # h[1] is task_size and pad0.
         task_size = h[1] & 0x7FF
@@ -2637,19 +2644,14 @@ def decode_ane_td_m4(section_data, subtype, dump_reg_blocks, dump_json):
         log_events = h[4] & 0xFFFFFF
         exceptions = h[5] & 0xFFFFFF
         debug_log_events = h[6] & 0xFFFFFF
-        dram_log_events = h[8] & 0xFFFFFF
-        live_outs = h[9]
-        if ctrl_flags is not None:
-            tsr = ctrl_flags & 1
-            tde = (ctrl_flags >> 1) & 1
-            prefetch_dma_en = (ctrl_flags >> 3) & 1
-            trace_en = (ctrl_flags >> 4) & 1
-            ldtid_rdtid_en = (ctrl_flags >> 5) & 1
-            publish = (ctrl_flags >> 6) & 1
-            ene = (ctrl_flags >> 16) & 7
-            dtid = (struct.unpack_from("<I", section_data, offset + 36)[0] & 0xFFFF) if (tde == 1 and offset + 40 <= total_len) else None
-        else:
-            tsr = tde = prefetch_dma_en = trace_en = ldtid_rdtid_en = publish = ene = dtid = None
+        tsr = ctrl_flags & 1
+        tde = (ctrl_flags >> 1) & 1
+        prefetch_dma_en = (ctrl_flags >> 3) & 1
+        trace_en = (ctrl_flags >> 4) & 1
+        ldtid_rdtid_en = (ctrl_flags >> 5) & 1
+        publish = (ctrl_flags >> 6) & 1
+        ene = (ctrl_flags >> 16) & 7
+        dtid = (struct.unpack_from("<I", section_data, offset + dtid_off)[0] & 0xFFFF) if (tde == 1 and offset + dtid_off + 4 <= total_len) else None
         # LIT:END(td_header_h16_unpack)
         
         if task_size == 0:
@@ -2682,21 +2684,17 @@ def decode_ane_td_m4(section_data, subtype, dump_reg_blocks, dump_json):
         size_bytes = task_size * 4
         if not dump_json:
             print(f"      [ANE Task {task_idx} @ 0x{offset:x}] (Size: 0x{size_bytes:x} bytes)")
-            if subtype >= 7:
-                print(f"        TID: 0x{tid:04x} TaskSize: 0x{task_size:x} ExeCycles: {exe_cycles} ENE: {ene}")
-            else:
-                print(f"        TID: 0x{tid:04x} TaskSize: 0x{task_size:x} ExeCycles: {exe_cycles}")
+            print(f"        TID: 0x{tid:04x} TaskSize: 0x{task_size:x} ExeCycles: {exe_cycles} ENE: {ene}")
             # LIT:BEGIN(td_header_h16_print)
             print(f"        LogEvents: 0x{log_events:06x} DebugLogEvents: 0x{debug_log_events:06x} DramLogEvents: 0x{dram_log_events:06x} Exceptions: 0x{exceptions:06x}")
-            if subtype >= 7:
-                hdr_extra = ""
-                if prefetch_dma_en: hdr_extra += " PrefetchDMA=1"
-                if trace_en: hdr_extra += " TraceEn=1"
-                if ldtid_rdtid_en: hdr_extra += " LdtidRdtid=1"
-                if publish: hdr_extra += " Publish=1"
-                if live_outs: hdr_extra += f" LiveOuts=0x{live_outs:08x}"
-                if dtid is not None: hdr_extra += f" DTID: 0x{dtid:04x}"
-                print(f"        TSR: {tsr} TDE: {tde}{hdr_extra}")
+            hdr_extra = ""
+            if prefetch_dma_en: hdr_extra += " PrefetchDMA=1"
+            if trace_en: hdr_extra += " TraceEn=1"
+            if ldtid_rdtid_en: hdr_extra += " LdtidRdtid=1"
+            if publish: hdr_extra += " Publish=1"
+            if live_outs: hdr_extra += f" LiveOuts=0x{live_outs:08x}"
+            if dtid is not None: hdr_extra += f" DTID: 0x{dtid:04x}"
+            print(f"        TSR: {tsr} TDE: {tde}{hdr_extra}")
             # LIT:END(td_header_h16_print)
             task_idx += 1
         else:
@@ -2707,7 +2705,7 @@ def decode_ane_td_m4(section_data, subtype, dump_reg_blocks, dump_json):
         words = struct.unpack_from(f"<{task_size}I", section_data, offset)
         num_words = task_size
         
-        i = 8 if subtype in (5, 6) else (10 if tde else 9)
+        i = (8 if is_h14_h15 else 9) + (1 if tde else 0)
         while i < num_words:
             header = words[i]
             i += 1

@@ -1,6 +1,6 @@
 # HWX Parsing Guide
 
-This document describes the structure of Apple Neural Engine (ANE) hardware executable files (`.hwx`) and the protocol for parsing task descriptors (TDs) across different architectures (M1-M4).
+This document describes the structure of Apple Neural Engine (ANE) hardware executable files (`.hwx`) and the protocol for parsing task descriptors (TDs) across Apple Neural Engine architectures (H11–H19 / A12–A20 Pro, M1–M6). For the full container, instruction-stream, and block reference, see [docs/GUIDE_ANE_HWX_FORMAT.md](../docs/GUIDE_ANE_HWX_FORMAT.md).
 
 If you're looking for a way to bypass HWX and run your models directly on the ANE, Albert Li has done some great work for the Asahi Linux project. You can find his repository here: [github.com/allbilly/ane](https://github.com/allbilly/ane).
 
@@ -10,8 +10,8 @@ The `.hwx` file is a customized Mach-O binary.
 
 - **Magic Number**: `0xbeefface` (HWX_MAGIC).
 - **Architecture Detection**: 
-    - **Instruction Set Version $\le 7$**: Uses `ZinAneSequentialCommand_v7minus` (Stream Payload).
-    - **Instruction Set Version $\ge 11$**: Uses `ZinAneSequentialCommand_v11` and `ZinAneMaskCommand_v11` (Dense Instruction Payload).
+    - **Instruction Set Version $\le 7$ (H11–H13)**: Uses `ZinAneSequentialCommand_v7minus` (Stream Payload).
+    - **Instruction Set Version $\ge 8$ (H14–H19 — v11 on H14, v8 on H15, v17–v24 on H16–H19)**: Uses `ZinAneSequentialCommand_v11` and `ZinAneMaskCommand_v11` (Dense Instruction Payload).
 
 ### SoC Architecture Reference Table
 
@@ -120,9 +120,9 @@ Immediately following the header (at offset `0x28`) is the register stream. Each
 - **Data Words**:
     - The next `count + 1` words are written sequentially starting at the target word address.
 
-## 4. M4 Architecture (v11+)
+## 4. H14–H19 Architecture (v11 / v8 / v17+)
 
-M4 uses an **Aligned Array** task structure with a **Dense Instruction** format (Burst/Scatter).
+H14–H19 (A15–A20 Pro, M2–M6) use an **Aligned Array** task structure with a **Dense Instruction** format (Burst/Scatter).
 
 ### Header: `ane_header_h16_t` (0x24 bytes / 36 bytes; H14/H15 is 32 bytes without `ctrl_flags`)
 ```c
@@ -161,7 +161,7 @@ The payload consists of command headers that specify sequential (Burst) or maske
 
 Registers are grouped into functional blocks. Note the base address shift between architectures.
 
-| Block Name | M1 Base (Byte) | M4 Base (Byte) | Description |
+| Block Name | H13 (M1) Base (Byte) | H14–H19 Base (Byte) | Description |
 | :--- | :--- | :--- | :--- |
 | **Common** | `0x00000` | `0x0000` | Tensor dims, strides, task types. |
 | **L2** | `0x04800` | `0x4100` | L2 Cache and buffer management. |
@@ -170,7 +170,7 @@ Registers are grouped into functional blocks. Note the base address shift betwee
 | **TileDMASrc** | `0x13800` | `0x4D00` | Tiled memory input DMA. |
 | **TileDMADst** | `0x17800` | `0x5100` | Tiled memory output DMA. |
 | **KernelDMASrc** | `0x1F800` | `0x5500` | Weight and bias loading. |
-| **CacheDMA** | N/A | `0x5900` | Telemetry and cache management (M4+). |
+| **CacheDMA** | N/A | `0x5900` | Telemetry and cache management (H15+; absent on H14). |
 
 ## 6. Parsing Workflow
 
@@ -178,7 +178,7 @@ Registers are grouped into functional blocks. Note the base address shift betwee
 2.  **Identify Architecture**: Check `cpusubtype` to choose parsing logic.
 3.  **Locate Section**: Find the `__text` section offset and size.
 4.  **Iterate Tasks**:
-    -   **M1**: Follow `next_pointer` until it is 0.
-    -   **M4**: Read `task_size`, parse payload, and jump to the next 16-byte boundary.
+    -   **H13 (v7)**: Follow `next_pointer` until it is 0.
+    -   **H14–H19 (v11 / v8 / v17+)**: Read `task_size`, parse payload, and jump to the next 16-byte boundary.
 5.  **Reconstruct Register State**: For each task, process the payload instructions to populate a 512KB virtual register array (`reg_values[0x20000]`).
 6.  **Interpret State**: Map the register array to hardware block structs (e.g., `ane_m1_pe_t`) based on the base addresses above.

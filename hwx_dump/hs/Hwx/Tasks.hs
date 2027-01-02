@@ -43,6 +43,7 @@ data Task = Task
   , tExceptions :: !Word32
   , tDbgLogEvents :: !Word32
   , tDramLog :: !Word32
+  , tLiveOuts :: !Word32
   , tCtrl :: !(Maybe Word32)
   , tDtid :: !(Maybe Word16)
   , tRegs :: !RegFile
@@ -125,6 +126,7 @@ walkDense arch carry cap sec = Walk tasks notes
               , tExceptions = nth 3 .&. 0xFFFFFF
               , tDbgLogEvents = nth 4 .&. 0xFFFFFF
               , tDramLog = nth 6 .&. 0xFFFFFF
+              , tLiveOuts = nth 7
               , tCtrl = ctrl
               , tDtid = dtid
               , tRegs = regs

@@ -518,18 +518,24 @@ printL2 a rf
       ln $
         "L2_Result: Base=" <> rawP (w 19) <> " CS=" <> rawP (w 20) <> " RS=" <> rawP (w 21)
           <> " DS=" <> rawP (w 22) <> " GS=" <> rawP (w 23) <> " Type=0x" <> hx (w 18)
+    fifoStr v = if field 27 27 v == 1 then " FIFOMode=1" else ""
+    drStr v = if archSubtype a == 11 && field 31 31 v == 1 then " DoubleRate=1" else ""
     l2H17 =
       l2Common "[H17]"
         ++ concat
           [ on 0 $ \v -> "L2_Control: " <> hex8 v
-          , on 1 $ \v -> "L2_Src1Cfg: " <> hex8 v
-          , on 2 $ \v -> "L2_Src2Cfg: " <> hex8 v
+          , on 1 $ \v -> "L2_Src1Cfg: " <> hex8 v <> fifoStr v
+          , on 2 $ \v -> "L2_Src2Cfg: " <> hex8 v <> fifoStr v
           ]
         ++ [srcLine, resLine]
         ++ on 25 (\v -> "L2_WrapCfg: " <> hex8 v)
     l2H18 =
       l2Common "[H18]"
-        ++ on 0 (\v -> "L2_Control: " <> hex8 v)
+        ++ concat
+          [ on 0 $ \v -> "L2_Control: " <> hex8 v
+          , on 1 $ \v -> "L2_Src1Cfg: " <> hex8 v <> fifoStr v <> drStr v
+          , on 2 $ \v -> "L2_Src2Cfg: " <> hex8 v <> fifoStr v <> drStr v
+          ]
         ++ [srcLine, resLine]
 
 -- TileDMA format words -------------------------------------------------------------
@@ -615,6 +621,7 @@ printTileDmaSrc a rf =
                       <> (if field 0 0 cfg == 1 then "Enabled" else "Disabled")
                       <> ") DSID/Hint=" <> sl 7 5 cfg <> " Tag=" <> sl 23 16 cfg
                       <> " DepInt=" <> sl 27 24 cfg <> " DepMode=" <> sl 29 28 cfg
+                      <> (if archSubtype a == 11 && field 31 31 cfg == 1 then " DoubleRate=1" else "")
                 ]
               , on (2 + i) $ \v ->
                   nm <> "WrapCfg    : Dim=" <> sl 10 8 v <> " Static=0x" <> hx (field 31 16 v)

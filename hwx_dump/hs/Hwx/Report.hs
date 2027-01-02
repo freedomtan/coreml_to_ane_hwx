@@ -165,6 +165,11 @@ denseTask o arch prev t =
                   <> hexN 6 (tDbgLogEvents t) <> " DramLogEvents: 0x" <> hexN 6 (tDramLog t)
                   <> " Exceptions: 0x" <> hexN 6 (tExceptions t)
               , "        TSR: " <> int (ctrl .&. 1) <> " TDE: " <> int ((ctrl `shiftR` 1) .&. 1)
+                  <> (if (ctrl `shiftR` 3) .&. 1 /= 0 then " PrefetchDMA=1" else mempty)
+                  <> (if (ctrl `shiftR` 4) .&. 1 /= 0 then " TraceEn=1" else mempty)
+                  <> (if (ctrl `shiftR` 5) .&. 1 /= 0 then " LdtidRdtid=1" else mempty)
+                  <> (if (ctrl `shiftR` 6) .&. 1 /= 0 then " Publish=1" else mempty)
+                  <> (if tLiveOuts t /= 0 then " LiveOuts=" <> hex8 (tLiveOuts t) else mempty)
                   <> maybe mempty (\d -> " DTID: 0x" <> hexN 4 d) (tDtid t)
               ]
             Nothing ->

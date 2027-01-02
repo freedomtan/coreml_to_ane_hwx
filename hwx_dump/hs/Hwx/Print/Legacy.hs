@@ -1,7 +1,9 @@
 {-# LANGUAGE OverloadedStrings #-}
 
--- | Printers for the older generations: H13 (fixed layout), and H14/H15
--- (dense streams, but with a smaller register set than H16).
+-- | Per-generation printer selection, and the printers for what H16's cannot
+-- show: H13 (fixed layout) and the H14/H15 Common and Planar Engine blocks.
+-- The other blocks of H14/H15/H18/H19 are shown by the H16-layout printers
+-- from a rearranged view of the register file.
 module Hwx.Print.Legacy
   ( dispatchPrinters
   , printH13
@@ -18,19 +20,103 @@ import Hwx.VM
 -- | Choose the block printers for a decoded task of a dense generation.
 dispatchPrinters :: Arch -> RegFile -> Lines
 dispatchPrinters a rf = case archSubtype a of
-  5 -> concat [commonOld rf, neOld a rf, peH14 a rf, l2Old a "0x0500" rf, srcOld a "0x1100" rf, dstOld a "0x1500" rf, kdmaOld a "0x1900" rf]
+  5 -> concat [commonOld a rf, neH14 rf, peH14 a rf, l2H14 rf, srcH14 rf, dstH14 rf, kdmaH14 rf]
   6 ->
     concat
-      [ commonOld rf
-      , neOld a rf
+      [ commonOld a rf
+      , printNEH16 h16 rf
       , peH15 a rf
-      , l2Old a "0x4100" rf
-      , srcOld a "0x4D00" rf
-      , dstOld a "0x5100" rf
-      , kdmaOld a "0x5500" rf
-      , printCacheDma a rf
+      , printL2 h16 (within L2 [WordRange 0 0 3, WordRange 3 4 10, WordRange 13 18 6] 64 rf)
+      , printTileDmaSrc h16 rf ++ dataSetIds (blockBase h16 TileDmaSrc) rf
+      , printTileDmaDst h16 rf
+      , printKernelDma h16 rf
+      , printCacheDma h16 rf
       ]
+  10 -> printInserted a rf
+  11 -> printInserted a (deleteWords (blockBase a NE) 64 1 1 rf) -- H19 adds NE word 1
   _ -> printDense a rf
+  where
+    within blk ranges len = remapBlock (blockBase a blk) (blockBase h16 blk) len ranges
+
+h16 :: Arch
+h16 = archOf 7
+
+-- | H18 and H19 add TileDMA registers (DataSetId at source words 4-5 and
+-- destination word 2, among them), and space the KernelDMA bias and LUT words
+-- six apart, starting at word 57.
+printInserted :: Arch -> RegFile -> Lines
+printInserted a rf =
+  concat
+    [ printCommonH16 a rf
+    , printNEH16 a rf
+    , printPEIndex a rf
+    , printPE a rf
+    , printL2 a rf
+    , printTileDmaSrc a (deleteWords (blockBase a TileDmaSrc) 128 4 2 rf)
+    , printTileDmaDst a dstView
+    , printKernelDma a kdmaView
+    , printCacheDma a rf
+    ]
+  where
+    dst = blockBase a TileDmaDst
+    -- A third destination word is inserted before the compressed size.
+    dstView = deleteWords dst 62 17 1 (deleteWords dst 64 2 2 rf)
+    kdma = blockBase a KernelDma
+    kdmaView =
+      remapBlock
+        kdma
+        kdma
+        128
+        (WordRange 0 0 56 : [WordRange (57 + 6 * i) (56 + 4 * i) 2 | i <- [0 .. 3]])
+        rf
+
+-- H14 orders most registers like H16, at other word positions ------------------
+
+h14View :: Block -> Int -> [(Int, Int, Int)] -> RegFile -> RegFile
+h14View blk len ranges =
+  remapBlock (blockBase (archOf 5) blk) (blockBase h16 blk) len [WordRange f t n | (f, t, n) <- ranges]
+
+h14Note :: Builder -> Builder
+h14Note addr = ln ("(H14: block at " <> addr <> ", shown in the H16 layout)")
+
+-- | The H16 DMAConfig lines do not show the H14/H15 data set IDs.
+dataSetIds :: RegIndex -> RegFile -> Lines
+dataSetIds base rf =
+  concat
+    [ onReg rf (base + i) (\v -> "Src" <> int (i + 1) <> " DataSetId=" <> sl 15 8 v)
+    | i <- [0, 1]
+    ]
+
+neH14 :: RegFile -> Lines
+neH14 rf = h14Note "0x0D00" : printNEH16 h16 (h14View NE 64 [(0, 0, 12)] rf)
+
+l2H14 :: RegFile -> Lines
+l2H14 rf =
+  h14Note "0x0500"
+    : printL2 h16 (h14View L2 64 [(0, 0, 2), (2, 4, 10), (12, 18, 6)] rf)
+    -- H14 has one config word for both sources.
+    ++ onReg rf (blockBase (archOf 5) L2 + 1)
+         (\v -> "Src2Type=" <> sl 24 23 v <> " (from the Src1Cfg word on H14)")
+
+-- | Metadata and compression words are not mapped.
+srcH14 :: RegFile -> Lines
+srcH14 rf =
+  h14Note "0x1100"
+    : printTileDmaSrc h16 (h14View TileDmaSrc 128 [(0, 0, 14), (20, 26, 2)] rf)
+    ++ dataSetIds (blockBase (archOf 5) TileDmaSrc) rf
+    ++ [ln "H14 has one source enable bit, shown in Src1DMAConfig"]
+
+dstH14 :: RegFile -> Lines
+dstH14 rf = h14Note "0x1500" : printTileDmaDst h16 (h14View TileDmaDst 64 [(0, 0, 8), (8, 14, 1)] rf)
+
+kdmaH14 :: RegFile -> Lines
+kdmaH14 rf = h14Note "0x1900" : printKernelDma h16 (h14View KernelDma 128 ranges rf)
+  where
+    -- bias, post-scale, palette and NLUT config words, then their bases
+    ranges =
+      [(0, 0, 2), (2, 4, 52)]
+        ++ [(54 + i, 56 + 4 * i, 1) | i <- [0 .. 3]]
+        ++ [(66 + i, 57 + 4 * i, 1) | i <- [0 .. 3]]
 
 fi :: Word32 -> Int
 fi = fromIntegral
@@ -40,8 +126,8 @@ fmtName v = l2DmaFmtName (fi v)
 
 -- H14 / H15 ----------------------------------------------------------------------------
 
-commonOld :: RegFile -> Lines
-commonOld rf =
+commonOld :: Arch -> RegFile -> Lines
+commonOld a rf =
   [ ln "--- Common (0x0000) ---"
   , ln $
       "InDim : W=" <> d (indim .&. 0x7FFF) <> " H=" <> d ((indim `shiftR` 16) .&. 0x7FFF)
@@ -58,38 +144,25 @@ commonOld rf =
        | field 5 0 conv /= 0 || field 11 6 conv /= 0
        ]
     ++ [ ln $
-           "MacCfg: TaskType=" <> d (mac .&. 0xF) <> " ActiveNE=" <> sl 6 4 mac <> " SmallSrc="
-             <> sl 7 7 mac <> " ReluType=" <> sl 10 8 mac
+           "MacCfg: TaskType=" <> int taskType <> " (" <> taskLabel <> ") ActiveNE=" <> sl 21 19 mac
+             <> " SmallSrc=" <> sl 3 2 mac <> " OutTrans=" <> sl 28 28 mac <> " FillLowerNE="
+             <> sl 29 29 mac
        ]
   where
     w i = regOr i rf
     indim = w 0
     outdim = w 5
-    chcfg = w 2
+    -- Left unwritten when every tensor is float16.
+    chcfg = maybe 0x2a id (regAt 2 rf)
     conv = w 8
-    mac = w 10
+    mac = w 14
+    -- The task type is only 3 bits wide on H14.
+    taskType = taskTypeMapping (fi (field (if archSubtype a == 5 then 6 else 7) 4 mac))
+    taskLabel = if taskType == 0 then "None" else taskTypeName taskType
     d = int
 
 oldFloat :: Word32 -> Builder
 oldFloat = fixed 6 . f32
-
-neOld :: Arch -> RegFile -> Lines
-neOld a rf =
-  [ ln ("--- Neural Engine (" <> (if archSubtype a == 5 then "0x0D00" else "0x4900") <> ") ---")
-  , ln $
-      "KernelCfg: Fmt=" <> kernelFmtName (fi (field 1 0 k)) <> " PalEn=" <> sl 2 2 k
-        <> " SparseEn=" <> sl 8 8 k <> " Reuse=" <> sl 10 10 k
-  , ln $
-      "MacCfg: OpMode=" <> neOpName (fi (field 2 0 m)) <> " KMode=" <> sl 3 3 m <> " BiasEn="
-        <> sl 4 4 m <> " BinPoint=" <> sl 13 8 m <> " NLMode=" <> sl 17 16 m
-  ]
-    ++ onReg rf (b + 2) (\v -> "NEBias: " <> hex8 v)
-    ++ onReg rf (b + 3) (\v -> "NEPostScale: " <> hex8 v)
-    ++ onReg rf (b + 4) (\v -> "RoundMode: Mode=" <> sl 1 0 v <> " IntBits=" <> sl 8 4 v)
-  where
-    b = blockBase a NE
-    k = regOr b rf
-    m = regOr (b + 1) rf
 
 peH14 :: Arch -> RegFile -> Lines
 peH14 a rf
@@ -130,93 +203,6 @@ peH15 a rf
   where
     b = blockBase a PE
     on i = onReg rf (b + i)
-
-l2Old :: Arch -> Builder -> RegFile -> Lines
-l2Old a addr rf =
-  ln ("--- L2 Cache (" <> addr <> ") ---")
-    : if not (isJust (regAt b rf)) && not (isJust (regAt (b + 1) rf))
-        then []
-        else
-          [ ln $ "L2Ctrl: Src1ReLU=" <> sl 0 0 ctrl <> " PaddingMode=" <> sl 3 2 ctrl <> " Src2ReLU=" <> sl 4 4 ctrl
-          , ln $
-              "Src1Cfg: Type=" <> sl 1 0 s1 <> " DMAFmt=" <> fmtName (field 7 6 s1) <> " Intrlv="
-                <> sl 11 8 s1 <> " AliasConvSrc=" <> sl 4 4 s1
-          , ln $ "Src2Cfg: Type=" <> sl 1 0 s2 <> " DMAFmt=" <> fmtName (field 7 6 s2) <> " Intrlv=" <> sl 11 8 s2
-          , ln ("Src1Base: 0x" <> hexN 5 (w 3))
-          , ln $ "ResultCfg: Type=" <> sl 1 0 rc <> " DMAFmt=" <> fmtName (field 7 6 rc) <> " Intrlv=" <> sl 11 8 rc
-          , ln ("ResultBase: 0x" <> hexN 5 (w 14))
-          ]
-  where
-    b = blockBase a L2
-    w i = regOr (b + i) rf
-    ctrl = w 0
-    s1 = w 1
-    s2 = w 2
-    rc = w 13
-
-srcOld :: Arch -> Builder -> RegFile -> Lines
-srcOld a addr rf =
-  [ ln ("--- TileDMA Source (" <> addr <> ") ---")
-  , ln $
-      "Src1: En=" <> sl 0 0 c1 <> " DataSetId=" <> sl 15 8 c1 <> " CacheHint=" <> sl 7 4 c1
-        <> " Base=0x" <> hexN 6 (w 4 `shiftR` 6) <> " Row=0x" <> hexN 6 (w 5 `shiftR` 6)
-        <> " Ch=0x" <> hexN 6 (w 6 `shiftR` 6)
-  , ln $ "Src1Fmt: Mode=" <> sl 1 0 f1 <> " MemFmt=" <> sl 13 12 f1 <> " Intrlv=" <> sl 27 24 f1
-  ]
-    ++ if isJust (regAt (b + 1) rf)
-      then
-        [ ln $
-            "Src2: En=" <> sl 0 0 c2 <> " DataSetId=" <> sl 15 8 c2 <> " Base=0x"
-              <> hexN 6 (w 9 `shiftR` 6) <> " Row=0x" <> hexN 6 (w 10 `shiftR` 6)
-        , ln $ "Src2Fmt: Mode=" <> sl 1 0 f2 <> " MemFmt=" <> sl 13 12 f2 <> " Intrlv=" <> sl 27 24 f2
-        ]
-      else []
-  where
-    b = blockBase a TileDmaSrc
-    w i = regOr (b + i) rf
-    c1 = w 0
-    c2 = w 1
-    f1 = w 14
-    f2 = w 15
-
-dstOld :: Arch -> Builder -> RegFile -> Lines
-dstOld a addr rf =
-  [ ln ("--- TileDMA Destination (" <> addr <> ") ---")
-  , ln $ "DstCfg: En=" <> sl 0 0 cfg <> " DataSetId=" <> sl 15 8 cfg <> " CacheHint=" <> sl 7 4 cfg
-  , ln $
-      "DstBase: 0x" <> hexN 6 (w 1 `shiftR` 6) <> " RowStride=0x" <> hexN 6 (w 2 `shiftR` 6)
-        <> " PlaneStride=0x" <> hexN 6 (w 3 `shiftR` 6)
-  ]
-    ++ [ ln ("DstDepthStride=0x" <> hexN 6 (w 4 `shiftR` 6) <> " GroupStride=0x" <> hexN 6 (w 5 `shiftR` 6))
-       | w 4 /= 0 || w 5 /= 0
-       ]
-    ++ [ln ("DstFmt: Mode=" <> sl 1 0 fmt <> " MemFmt=" <> sl 13 12 fmt)]
-    ++ [ln ("DstPixelOffset: 0x" <> hexN 4 (w 7 .&. 0xFFFF)) | w 7 /= 0]
-  where
-    b = blockBase a TileDmaDst
-    w i = regOr (b + i) rf
-    cfg = w 0
-    fmt = w 6
-
-kdmaOld :: Arch -> Builder -> RegFile -> Lines
-kdmaOld a addr rf =
-  [ ln ("--- KernelDMA Source (" <> addr <> ") ---")
-  , ln $ "MasterCfg: GroupKernelReuse=" <> sl 4 4 m <> " SparseFmt=" <> sl 5 5 m <> " MasterEn=" <> sl 6 6 m
-  ]
-    ++ [ ln ("KernelStride: GroupStride=" <> int (w 6 `shiftR` 6) <> " OCGStride=" <> int (w 7 `shiftR` 6))
-       | w 6 /= 0 || w 7 /= 0
-       ]
-    ++ [ ln $
-           "Coeff[" <> int i <> "]: En=1 DataSetId=" <> sl 15 8 c <> " CacheHint=" <> sl 7 4 c
-             <> " Base=0x" <> hexN 8 (w (24 + i) `shiftR` 6) <> " Size=0x" <> hexN 8 (w (40 + i) `shiftR` 6)
-       | i <- [0 .. 15]
-       , let c = w (8 + i)
-       , field 0 0 c == 1
-       ]
-  where
-    b = blockBase a KernelDma
-    w i = regOr (b + i) rf
-    m = w 0
 
 -- H13 ------------------------------------------------------------------------------------
 
@@ -277,19 +263,22 @@ printH13 a rf =
                <> " Intrlv=" <> sl 11 8 r <> " CmpV=" <> sl 15 12 r <> " OffCh=" <> sl 18 16 r
          ]
     ne =
-      ln "--- Neural Engine (0xC800) ---"
-        : concat
-          [ onB NE 1 $ \m ->
-              "NE MacCfg: OpMode=" <> sl 3 0 m <> " NLMode=" <> sl 17 16 m <> " KernelMode=" <> sl 4 4 m
-                <> " BiasMode=" <> sl 5 5 m <> " BinaryPoint=" <> sl 12 9 m
-          , onB NE 0 $ \k ->
-              "NE KernelCfg: Fmt=" <> kernelFmtName (fi (field 1 0 k)) <> " PalettizedEn=" <> sl 2 2 k
-                <> " PalettizeBits=" <> sl 7 4 k <> " SparseFmt=" <> sl 8 8 k
-                <> " GroupKernelReuse=" <> sl 10 10 k
-          , onB NE 2 $ \v -> "NE MatrixVectorBias: 0x" <> hexN 4 (v .&. 0xFFFF)
-          , onB NE 3 $ \v -> "NE AccBias: 0x" <> hexN 4 (v .&. 0xFFFF) <> " Shift=" <> sl 20 16 v
-          , onB NE 4 $ \v -> "NE PostScale: 0x" <> hexN 4 (v .&. 0xFFFF) <> " RightShift=" <> sl 20 16 v
-          ]
+      let m = at NE 1
+          k = at NE 0
+          acc = at NE 3
+          post = at NE 4
+      in [ ln "--- Neural Engine (0xC800) ---"
+         , ln $
+             "NE MacCfg: OpMode=" <> sl 3 0 m <> " NLMode=" <> sl 17 16 m <> " KernelMode=" <> sl 4 4 m
+               <> " BiasMode=" <> sl 5 5 m <> " BinaryPoint=" <> sl 12 9 m
+         , ln $
+             "NE KernelCfg: Fmt=" <> kernelFmtName (fi (field 1 0 k)) <> " PalettizedEn=" <> sl 2 2 k
+               <> " PalettizeBits=" <> sl 7 4 k <> " SparseFmt=" <> sl 8 8 k
+               <> " GroupKernelReuse=" <> sl 10 10 k
+         , ln ("NE MatrixVectorBias: 0x" <> hexN 4 (at NE 2 .&. 0xFFFF))
+         , ln ("NE AccBias: 0x" <> hexN 4 (acc .&. 0xFFFF) <> " Shift=" <> sl 20 16 acc)
+         , ln ("NE PostScale: 0x" <> hexN 4 (post .&. 0xFFFF) <> " RightShift=" <> sl 20 16 post)
+         ]
     pe = case regAt (blockBase a PE) rf of
       Nothing -> []
       Just c ->
@@ -297,12 +286,11 @@ printH13 a rf =
         , ln $
             "PECfg: En=" <> sl 1 1 c <> " OpMode=" <> sl 4 2 c <> " ReluEn=" <> sl 5 5 c <> " Cond="
               <> sl 6 6 c <> " FirstSrc=" <> sl 16 16 c <> " SecondSrc=" <> sl 19 18 c
-        , ln $
-            "PEBiasScale: Bias=0x" <> hexN 4 (at PE 1 .&. 0xFFFF) <> " Scale=0x"
-              <> hexN 4 (at PE 1 `shiftR` 16)
-        , ln $
-            "PEPreScale: 0x" <> hexN 4 (at PE 2 .&. 0xFFFF) <> " PEFinalScale: " <> hex8 (at PE 3)
+              <> " NLMode=" <> sl 13 12 c
         ]
+          ++ onB PE 1 (\v -> "PEBiasScale: Bias=0x" <> hexN 4 (v .&. 0xFFFF) <> " Scale=0x" <> hexN 4 (v `shiftR` 16))
+          -- The pre-scale is the high half; the low half is an fp16 epsilon.
+          ++ onB PE 2 (\v -> "PEPreScale: 0x" <> hexN 4 (v `shiftR` 16) <> " PEFinalScale: " <> hex8 (at PE 3))
     tsrc =
       let b = blockBase a TileDmaSrc
           c = regOr b rf
@@ -332,8 +320,8 @@ printH13 a rf =
                <> " Depth=0x" <> st 4 <> " Group=0x" <> st 5
          , ln $
              "DstFmt: FmtMode=" <> sl 1 0 f <> " Trunc=" <> sl 5 4 f <> " Shift=" <> sl 8 8 f
-               <> " MemFmt=" <> sl 13 12 f <> " OffCh=" <> sl 18 16 f <> " ZPLast=" <> sl 20 20 f
-               <> " ZPFirst=" <> sl 21 21 f <> " Fill=" <> sl 22 22 f <> " Intrlv=" <> sl 27 24 f
+               <> " MemFmt=" <> sl 13 12 f <> " OffCh=" <> sl 18 16 f <> " ZPLast=" <> sl 21 21 f
+               <> " ZPFirst=" <> sl 20 20 f <> " Intrlv=" <> sl 27 24 f
                <> " CmpV=" <> sl 31 28 f
          ]
     kdma =

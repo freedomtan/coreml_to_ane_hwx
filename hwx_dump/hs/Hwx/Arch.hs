@@ -182,9 +182,9 @@ neOpName = \case
 nlModeName :: Int -> Builder
 nlModeName = \case
   0 -> "None"
-  1 -> "ReLU"
-  2 -> "Clamp"
-  3 -> "Abs"
+  1 -> "Inv"
+  2 -> "Rsqrt"
+  3 -> "Sqrt"
   _ -> "Unknown"
 
 pePoolName :: Int -> Builder

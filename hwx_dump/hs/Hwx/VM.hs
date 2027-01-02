@@ -15,6 +15,9 @@ module Hwx.VM
   , anyReg
   , regList
   , firstWrites
+  , WordRange (..)
+  , remapBlock
+  , deleteWords
   , field
   , bit
   ) where
@@ -74,6 +77,38 @@ regList = IM.toAscList . rfValues
 -- | First-write values in ascending address order.
 firstWrites :: RegFile -> [(RegIndex, Word32)]
 firstWrites = IM.toAscList . rfFirst
+
+-- | @count@ consecutive words moving from offset @from@ of one block to offset
+-- @to@ of another.
+data WordRange = WordRange
+  { wrFrom :: !Int
+  , wrTo :: !Int
+  , wrCount :: !Int
+  }
+
+-- | A view of a register file in which the @len@-word block at @dst@ holds
+-- only the listed words of the block at @src@.  It lets one generation's
+-- printer show another generation's layout.
+remapBlock :: RegIndex -> RegIndex -> Int -> [WordRange] -> RegFile -> RegFile
+remapBlock src dst len ranges rf =
+  rf {rfValues = IM.union moved (IM.filterWithKey outside (rfValues rf))}
+  where
+    outside i _ = i < dst || i >= dst + len
+    moved =
+      IM.fromList
+        [ (dst + to + k, v)
+        | WordRange from to n <- ranges
+        , k <- [0 .. n - 1]
+        , Just v <- [regAt (src + from + k) rf]
+        ]
+
+-- | A view with @n@ inserted registers removed at offset @at@ of the @len@-word
+-- block at @base@: later words move down.  The last @n@ words keep their values.
+deleteWords :: RegIndex -> Int -> Int -> Int -> RegFile -> RegFile
+deleteWords base len at n rf =
+  rf {rfValues = foldl' move (rfValues rf) [at .. len - n - 1]}
+  where
+    move m i = IM.alter (const (regAt (base + i + n) rf)) (base + i) m
 
 -- | Extract the inclusive bit slice @[hi:lo]@ of a word.
 field :: Int -> Int -> Word32 -> Word32

@@ -174,12 +174,13 @@ data H13Task = H13Task
 -- boundaries for the next plausible chain head (multi-function files keep
 -- one chain per function with gaps between them).
 walkH13 :: BS.ByteString -> [H13Task]
-walkH13 sec = unfoldr step (Just (0, 0, False))
+walkH13 sec = unfoldr step (Just (0, 0, False, 0))
   where
     total = BS.length sec
 
     step Nothing = Nothing
-    step (Just (off, idx, chain))
+    -- @prevSize@ is the previous task's next_size, 0 at the head of a chain.
+    step (Just (off, idx, chain, prevSize))
       | off + 40 > total = Nothing
       | otherwise =
           let w n = maybe 0 id (word32At sec (off + n * 4))
@@ -193,8 +194,15 @@ walkH13 sec = unfoldr step (Just (0, 0, False))
                then Nothing
                else
                  let nextOff = fromIntegral nextPtr :: Int
-                     end = if nextOff > off + 40 && nextOff <= total then nextOff else total
-                     payload = words32 (slice sec (off + 40) (end - off - 40))
+                     avail = (total - off - 40) `div` 4
+                     -- A chain's last task has no next pointer to bound it:
+                     -- its length in words is the previous next_size + 1.
+                     numWords
+                       | nextOff > off + 40 = min avail ((nextOff - off - 40) `div` 4)
+                       | prevSize > 0 && prevSize + 1 >= 10 = min avail (prevSize + 1 - 10)
+                       | otherwise = avail
+                     payload = words32 (slice sec (off + 40) (numWords * 4))
+                     nextSize = fromIntegral ((w1 `shiftR` 16) .&. 0x1FF)
                      b3 = fromIntegral ((w0 `shiftR` 24) .&. 0xFF) :: Int
                      task =
                        H13Task
@@ -205,7 +213,7 @@ walkH13 sec = unfoldr step (Just (0, 0, False))
                          , hLnid = testBit b3 0
                          , hEon = testBit b3 1
                          , hExeCycles = exe
-                         , hNextSize = fromIntegral ((w1 `shiftR` 16) .&. 0x1FF)
+                         , hNextSize = nextSize
                          , hNextPtr = nextPtr
                          , hFlags = w 6
                          , hBaseEne = w 8
@@ -214,8 +222,8 @@ walkH13 sec = unfoldr step (Just (0, 0, False))
                          , hRegs = decodeH13 payload emptyRegFile
                          }
                      continue
-                       | nextOff > off && nextOff < total = Just (nextOff, idx + 1, False)
-                       | otherwise = fmap (\p -> (p, idx + 1, True)) (findChain (((off + 0x200 + 0xFF) .&. complement 0xFF)))
+                       | nextOff > off && nextOff < total = Just (nextOff, idx + 1, False, nextSize)
+                       | otherwise = fmap (\p -> (p, idx + 1, True, 0)) (findChain (((off + 0x200 + 0xFF) .&. complement 0xFF)))
                  in Just (task, continue)
 
     findChain pos

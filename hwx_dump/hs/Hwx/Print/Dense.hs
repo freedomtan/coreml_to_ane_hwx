@@ -531,6 +531,59 @@ printL2 a rf
         ++ on 0 (\v -> "L2_Control: " <> hex8 v)
         ++ [srcLine, resLine]
 
+-- TileDMA format words -------------------------------------------------------------
+
+data TdmaSide = TdmaSrc | TdmaDst
+  deriving (Eq)
+
+-- | The fields of a TileDMA format word.  The zero-pad fields exist only on
+-- the destination side.
+data TdmaFmt = TdmaFmt
+  { tfMode, tfMemFmt, tfTrunc, tfShift :: !Word32
+  , tfOffsetCh, tfInterleave, tfCmpVec :: !Word32
+  , tfZeroPadFirst, tfZeroPadLast, tfZeroPadExtra :: !Word32
+  }
+
+-- | H18 and H19 moved the fields.
+decodeTdmaFmt :: Arch -> TdmaSide -> Word32 -> TdmaFmt
+decodeTdmaFmt a side w
+  | h18Plus a =
+      TdmaFmt
+        { tfMode = field 1 0 w
+        , tfInterleave = field 7 4 w
+        , tfMemFmt = field 10 8 w
+        , tfTrunc = field 13 12 w
+        , tfShift = field 15 15 w
+        , tfOffsetCh = field 18 16 w
+        , tfCmpVec = field 23 20 w
+        , tfZeroPadFirst = dst (field 28 28 w)
+        , tfZeroPadLast = dst (field 29 29 w)
+        , tfZeroPadExtra = dst (field 31 30 w)
+        }
+  | otherwise =
+      TdmaFmt
+        { tfMode = field 1 0 w
+        , tfTrunc = field 6 4 w
+        , tfShift = if side == TdmaDst then field 10 8 w else field 11 8 w
+        , tfMemFmt = field 13 12 w
+        , tfOffsetCh = field 18 16 w
+        , tfInterleave = field 27 24 w
+        , tfCmpVec = field 31 28 w
+        , tfZeroPadFirst = dst (field 20 20 w)
+        , tfZeroPadLast = dst (field 21 21 w)
+        , tfZeroPadExtra = 0
+        }
+  where
+    dst v = if side == TdmaDst then v else 0
+
+fmtSummary :: TdmaFmt -> Builder
+fmtSummary f =
+  "Mode=" <> d (tfMode f) <> " MemFmt=" <> d (tfMemFmt f) <> " Trunc=" <> d (tfTrunc f)
+    <> " Shift=" <> d (tfShift f) <> " -> "
+    <> tensorFormatName (i tfMode) (i tfMemFmt) (i tfTrunc) (i tfShift)
+  where
+    i get = fromIntegral (get f)
+
 -- TileDMA source -------------------------------------------------------------------
 
 printTileDmaSrc :: Arch -> RegFile -> Lines
@@ -562,6 +615,7 @@ printTileDmaSrc a rf =
                 ]
               , on (2 + i) $ \v ->
                   nm <> "WrapCfg    : Dim=" <> sl 10 8 v <> " Static=0x" <> hx (field 31 16 v)
+                    <> " CacheHints=0x" <> hexN 2 (field 7 0 v)
               , if has sb
                   then
                     [ ln (nm <> "Base       : 0x" <> hexN 8 (w (sb + 1)) <> hexN 8 (w sb))
@@ -574,22 +628,12 @@ printTileDmaSrc a rf =
               , on metaAddrW $ \v ->
                   nm <> "MetaData   : Addr=0x" <> hexN 8 (w (metaAddrW + 1)) <> hexN 8 v
               , onRegs rf (b + fmtW) $ \v ->
-                  let mode = field 1 0 v
-                      mem = field 13 12 v
-                      trunc = field 6 4 v
-                      sh = field 11 8 v
-                  in [ ln $
-                         nm <> "Fmt     : Mode=" <> d mode <> " MemFmt=" <> d mem <> " Trunc="
-                           <> d trunc <> " Shift=" <> d sh <> " -> "
-                           <> tensorFormatName (fi mode) (fi mem) (fi trunc) (fi sh)
-                     , "                 Intrlv=" <> sl 27 24 v <> " OffCh=" <> sl 18 16 v
-                         <> " CmpVec=" <> sl 31 28 v
+                  let f = decodeTdmaFmt a TdmaSrc v
+                  in [ ln (nm <> "Fmt     : " <> fmtSummary f)
+                     , "                 Intrlv=" <> d (tfInterleave f) <> " OffCh=" <> d (tfOffsetCh f)
+                         <> " CmpVec=" <> d (tfCmpVec f)
                      ]
-              -- Compression words follow the register-name tables
-              -- (info, size-lo, size-hi, crop) per source.  The reference
-              -- indexes its C arrays as if all infos came first, so its
-              -- size/crop lines for Src1 read Src2's words; the names in
-              -- hwx_register_names.h and guide section 6.4 say otherwise.
+              -- Each source has (info, size-lo, size-hi, crop) words.
               , onRegs rf (b + compW) $ \v ->
                   [ ln $
                       nm <> "Comp       : En=" <> sl 0 0 v <> " ("
@@ -597,8 +641,9 @@ printTileDmaSrc a rf =
                         <> sl 9 4 v <> " MBS=" <> sl 2 2 v <> " Lossy=" <> sl 13 13 v
                         <> " MdTag=0x" <> hx (field 31 24 v)
                   , ln (nm <> "CompSize   : 0x" <> hexN 8 (w (compW + 2)) <> hexN 8 (w (compW + 1)))
-                  , ln (nm <> "CropOffset : " <> hex8 (w (compW + 3)))
                   ]
+              -- The crop offset is also written without a compression word.
+              , on (compW + 3) $ \v -> nm <> "CropOffset : " <> hex8 v
               , on (46 + i) $ \v -> nm <> "WrapDyn    : " <> hex8 v
               , on (48 + i) $ \v -> nm <> "DepOff     : " <> hex8 v
               ]
@@ -627,6 +672,8 @@ printTileDmaDst a rf =
           "DstDMAConfig: En=" <> sl 0 0 v <> " ("
             <> (if field 0 0 v == 1 then "Enabled" else "Disabled") <> ") DSID=" <> sl 15 8 v
             <> " Tag=" <> sl 23 16 v
+      , on 1 $ \v -> "DstWrapCfg : Dim=" <> sl 10 8 v <> " Static=0x" <> hx (field 31 16 v)
+      , on 2 $ \v -> "DstBase   : 0x" <> hexN 8 (w 3) <> hexN 8 v
       , on 4 $ \_ ->
           "DstStrides: Row=" <> hex8 (w 4) <> " Plane=" <> hex8 (w 5) <> " Depth=" <> hex8 (w 6)
             <> " Group=" <> hex8 (w 7)
@@ -635,17 +682,15 @@ printTileDmaDst a rf =
           in "DstMeta   : Addr=0x" <> hx (w 11) <> hexN 8 lo <> " FmtMode=" <> sl 1 0 fm <> " ("
                <> tensorFormatModeName (fi (field 1 0 fm)) <> ") Size=0x" <> hx (field 31 7 fm)
       , onRegs rf (b + 14) $ \v ->
-          let mode = field 1 0 v
-              mem = field 13 12 v
-              trunc = field 6 4 v
-              sh = field 10 8 v
-          in [ ln $
-                 "DstFmt: Mode=" <> d mode <> " MemFmt=" <> d mem <> " Trunc=" <> d trunc
-                   <> " Shift=" <> d sh <> " -> "
-                   <> tensorFormatName (fi mode) (fi mem) (fi trunc) (fi sh)
-             , "                OffCh=" <> sl 18 16 v <> " ZeroPad (F=" <> sl 20 20 v <> ", L="
-                 <> sl 21 21 v <> ") Intrlv=" <> sl 27 24 v <> " CmpVec=" <> sl 31 28 v
+          let f = decodeTdmaFmt a TdmaDst v
+          in [ ln ("DstFmt: " <> fmtSummary f)
+             , "                OffCh=" <> d (tfOffsetCh f) <> " ZeroPad (F=" <> d (tfZeroPadFirst f)
+                 <> ", L=" <> d (tfZeroPadLast f) <> ") Intrlv=" <> d (tfInterleave f)
+                 <> " CmpVec=" <> d (tfCmpVec f)
              ]
+               ++ [ "                ZeroPad bits[31:30]=" <> d (tfZeroPadExtra f)
+                  | tfZeroPadExtra f /= 0
+                  ]
       , on 16 $ \v ->
           "DstComp: En=" <> sl 0 0 v <> " ("
             <> (if field 0 0 v == 1 then "Enabled" else "Disabled") <> ") Packing=" <> sl 9 4 v
@@ -674,7 +719,6 @@ printKernelDma a rf
   | otherwise = h16Style
   where
     b = blockBase a KernelDma
-    w i = regOr (b + i) rf
     on i = onReg rf (b + i)
     en v = if v == 1 then "Enabled" else "Disabled" :: Builder
     perChannel base f = concat [on (base + i) (f i) | i <- [0 .. 15 :: Int]]
@@ -695,8 +739,10 @@ printKernelDma a rf
           , perChannel 40 $ \i v -> "CoeffSize[" <> d i <> "]: " <> hex8 (v .&. 0x3FFFFFF)
           , on 56 $ \v -> "Bias: En=" <> sl 0 0 v <> " Tag=" <> sl 23 16 v
           , on 60 $ \v -> "PSScale: En=" <> sl 0 0 v <> " Tag=" <> sl 23 16 v
+          , on 64 $ \v -> "Palette: En=" <> sl 0 0 v <> " Tag=" <> sl 23 16 v
           , on 68 $ \v -> "NLut: En=" <> sl 0 0 v <> " Tag=" <> sl 23 16 v
           ]
+            ++ lutBases
     h17Style =
       ln "--- KernelDMASrc (0x5500) [H17] ---"
         : concat
@@ -716,7 +762,13 @@ printKernelDma a rf
           , on 64 $ \v -> "PalCfg   : Hint=" <> sl 7 4 v <> " Tag=" <> sl 23 16 v
           , on 68 $ \v -> "NLutCfg  : Hint=" <> sl 7 4 v <> " Tag=" <> sl 23 16 v
           ]
-    _unused = w
+            ++ lutBases
+    -- Each bias/LUT config word is followed by its base address word.
+    lutBases =
+      concat
+        [ on (57 + 4 * i) $ \v -> name <> ": " <> hex8 v
+        | (i, name) <- zip [0 ..] ["BiasBase ", "PSBase   ", "PalBase  ", "NLutBase "]
+        ]
 
 -- CacheDMA ----------------------------------------------------------------------------------
 

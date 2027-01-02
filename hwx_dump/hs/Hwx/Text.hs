@@ -32,7 +32,7 @@ import qualified Data.Text.Lazy.Builder as TB
 import Data.Bits (shiftL, shiftR, (.&.), (.|.))
 import Data.Word (Word16, Word32, Word8)
 import GHC.Float (castWord32ToFloat, float2Double)
-import Numeric (showFFloat, showHex)
+import Numeric (showHex)
 
 type Builder = TB.Builder
 
@@ -94,12 +94,20 @@ printableChar :: Word8 -> Char
 printableChar b = if b >= 32 && b <= 126 then toEnum (fromIntegral b) else '.'
 
 -- | @printf("%.Nf")@: fixed-point with @n@ decimals, C spellings for the
--- non-finite values.
+-- non-finite values.  Like C it writes every digit of the exact binary value,
+-- rounding half to even; 'Numeric.showFFloat' zero-fills large magnitudes
+-- after about 17 significant digits.
 fixed :: Int -> Double -> Builder
 fixed n x
   | isNaN x = "nan"
   | isInfinite x = if x < 0 then "-inf" else "inf"
-  | otherwise = TB.fromString (showFFloat (Just n) x "")
+  | otherwise = TB.fromString (sign ++ whole ++ point)
+  where
+    sign = if x < 0 || isNegativeZero x then "-" else ""
+    digits = show (round (abs (toRational x) * 10 ^ n) :: Integer)
+    padded = replicate (n + 1 - length digits) '0' ++ digits
+    (whole, frac) = splitAt (length padded - n) padded
+    point = if n > 0 then '.' : frac else ""
 
 -- | @printf("%W.Nf")@: 'fixed' right-aligned in @w@ columns.
 fixedW :: Int -> Int -> Double -> Builder

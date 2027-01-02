@@ -1269,7 +1269,7 @@ function parseStateRegisters(state, cpusubtype) {
         fatTileEn: (neCfgWord >> 3) & 1
       };
       if (cpusubtype >= 10) {
-        taskInfo.neCfg.halfWUMode = (neCfgWord >> 4) & 3;
+        taskInfo.neCfg.halfWUMode = (neCfgWord >> 6) & 3;
       } else {
         taskInfo.neCfg.wuStack = (neCfgWord >> 4) & 3;
       }

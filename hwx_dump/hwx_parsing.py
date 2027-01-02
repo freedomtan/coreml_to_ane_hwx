@@ -1217,7 +1217,7 @@ def print_common_h16(state):
         ne_cfg = state.values[base + 16]
         ocg = ne_cfg & 7
         fat = (ne_cfg >> 3) & 1
-        halfwu = (ne_cfg >> 4) & 3
+        halfwu = (ne_cfg >> 6) & 3
         patch = state.values[base + 17]
         pw = patch & 0xF
         ph = (patch >> 4) & 0x1F

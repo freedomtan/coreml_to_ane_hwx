@@ -141,8 +141,8 @@ h19_tdma_src_names = [
 ```markdown
 | HW Addr | Offset (`this`) | Register Name | Bit-Field Mapping / Description |
 | :--- | :--- | :--- | :--- |
-| **0x4D00** | `+0x29c` | **Src1DMAConfig** |  |
-| **0x4D04** | `+0x2a0` | **Src2DMAConfig** |  |
+| **0x4D00** | `+0x29c` | **Src1DMAConfig** | bit 31: `DoubleRateMode` (`SetTileDmaSrc1DoubleRateMode`) |
+| **0x4D04** | `+0x2a0` | **Src2DMAConfig** | bit 31: `DoubleRateMode` (`SetTileDmaSrc2DoubleRateMode`) |
 | **0x4D08** | `+0x2a4` | **Src1WrapCfg** |  |
 | **0x4D0C** | `+0x2a8` | **Src2WrapCfg** |  |
 | **0x4D10** | `+0x2ac` | **Src1DataSetId** | `SetTileDmaSrc1DataSetId` |

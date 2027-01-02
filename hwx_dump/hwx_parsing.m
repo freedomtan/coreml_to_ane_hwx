@@ -1571,12 +1571,28 @@ void print_l2_h17(const hwx_state_t *state) {
   if (state->valid[H16_L2_START / 4]) {
     printf("        L2_Control: 0x%08x\n", l2->l2_control);
   }
-
   if (state->valid[(H16_L2_START + 0x04) / 4]) {
-    printf("        L2_Src1Cfg: 0x%08x\n", l2->dma_cfg.src1_cfg);
+    uint32_t s1 = l2->dma_cfg.src1_cfg;
+    printf("        L2_Src1Cfg: 0x%08x%s%s\n", s1,
+           ((s1 >> 27) & 1) ? " FIFOMode=1" : "",
+           (state->subtype == 11 && ((s1 >> 31) & 1)) ? " DoubleRate=1" : "");
   }
   if (state->valid[(H16_L2_START + 0x08) / 4]) {
-    printf("        L2_Src2Cfg: 0x%08x\n", l2->dma_cfg.src2_cfg);
+    uint32_t s2 = l2->dma_cfg.src2_cfg;
+    printf("        L2_Src2Cfg: 0x%08x%s%s\n", s2,
+           ((s2 >> 27) & 1) ? " FIFOMode=1" : "",
+           (state->subtype == 11 && ((s2 >> 31) & 1)) ? " DoubleRate=1" : "");
+  }
+
+  if (state->valid[(H16_L2_START + 0x04) / 4]) {
+    uint32_t s1 = l2->dma_cfg.src1_cfg;
+    printf("        L2_Src1Cfg: 0x%08x%s\n", s1,
+           ((s1 >> 27) & 1) ? " FIFOMode=1" : "");
+  }
+  if (state->valid[(H16_L2_START + 0x08) / 4]) {
+    uint32_t s2 = l2->dma_cfg.src2_cfg;
+    printf("        L2_Src2Cfg: 0x%08x%s\n", s2,
+           ((s2 >> 27) & 1) ? " FIFOMode=1" : "");
   }
 
   printf("        L2_Src1: Base=0x%x0 RS=0x%x0 CS=0x%x0 DS=0x%x0 GS=0x%x0\n",
@@ -1600,6 +1616,18 @@ void print_l2_h18(const hwx_state_t *state) {
   printf("        --- L2 Cache Control (0x4100) [H18] ---\n");
   if (state->valid[H16_L2_START / 4]) {
     printf("        L2_Control: 0x%08x\n", l2->l2_control);
+  }
+  if (state->valid[(H16_L2_START + 0x04) / 4]) {
+    uint32_t s1 = l2->dma_cfg.src1_cfg;
+    printf("        L2_Src1Cfg: 0x%08x%s%s\n", s1,
+           ((s1 >> 27) & 1) ? " FIFOMode=1" : "",
+           (state->subtype == 11 && ((s1 >> 31) & 1)) ? " DoubleRate=1" : "");
+  }
+  if (state->valid[(H16_L2_START + 0x08) / 4]) {
+    uint32_t s2 = l2->dma_cfg.src2_cfg;
+    printf("        L2_Src2Cfg: 0x%08x%s%s\n", s2,
+           ((s2 >> 27) & 1) ? " FIFOMode=1" : "",
+           (state->subtype == 11 && ((s2 >> 31) & 1)) ? " DoubleRate=1" : "");
   }
 
   printf("        L2_Src1: Base=0x%x0 RS=0x%x0 CS=0x%x0 DS=0x%x0 GS=0x%x0\n",
@@ -1880,11 +1908,14 @@ void print_tiledmasrc_h16(const hwx_state_t *state) {
       continue;
 
     printf("        %sDMAConfig : En=%u (%s) DSID/Hint=%u Tag=%u DepInt=%u "
-           "DepMode=%u\n",
+           "DepMode=%u%s\n",
            src_names[i], src->dmacfg[i].enable,
            src->dmacfg[i].enable ? "Enabled" : "Disabled",
            src->dmacfg[i].dsid_cache_hint, src->dmacfg[i].user_tag,
-           src->dmacfg[i].dependency_interval, src->dmacfg[i].dependency_mode);
+           src->dmacfg[i].dependency_interval, src->dmacfg[i].dependency_mode,
+           (state->subtype == 11 && src->dmacfg[i].double_rate_mode)
+               ? " DoubleRate=1"
+               : "");
 
     // Wrap Config
     if (state->valid[(H16_TILEDMA_SRC_START + 0x08 + (i * 4)) / 4]) {
@@ -2983,12 +3014,17 @@ void decode_ane_td_m4(const uint8_t *ptr, size_t total_len, uint32_t subtype,
 printf("        LogEvents: 0x%06x DebugLogEvents: 0x%06x DramLogEvents: 0x%06x Exceptions: 0x%06x\n",
        m4h->log_events, m4h->debug_log_events, m4h->dram_log_events, m4h->exceptions);
 if (subtype >= 7) {
+  printf("        TSR: %d TDE: %d", m4h->ctrl_flags.tsr, m4h->ctrl_flags.tde);
+  if (m4h->ctrl_flags.prefetch_dma_en) printf(" PrefetchDMA=1");
+  if (m4h->ctrl_flags.trace_en) printf(" TraceEn=1");
+  if (m4h->ctrl_flags.ldtid_rdtid_en) printf(" LdtidRdtid=1");
+  if (m4h->ctrl_flags.publish) printf(" Publish=1");
+  if (m4h->live_outs) printf(" LiveOuts=0x%08x", m4h->live_outs);
   if (m4h->ctrl_flags.tde && offset + 40 <= total_len) {
     uint32_t dtid = *(const uint32_t *)(ptr + offset + 36) & 0xFFFF;
-    printf("        TSR: %d TDE: %d DTID: 0x%04x\n", m4h->ctrl_flags.tsr, m4h->ctrl_flags.tde, dtid);
-  } else {
-    printf("        TSR: %d TDE: %d\n", m4h->ctrl_flags.tsr, m4h->ctrl_flags.tde);
+    printf(" DTID: 0x%04x", dtid);
   }
+  printf("\n");
 }
       // LIT:END(td_header_h16_print)
     } else {

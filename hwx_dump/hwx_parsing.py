@@ -1827,9 +1827,13 @@ def print_l2_h17(state):
     if state.valid[base]:
         print(f"        L2_Control: 0x{state.values[base]:08x}")
     if state.valid[base + 1]:
-        print(f"        L2_Src1Cfg: 0x{state.values[base+1]:08x}")
+        s1 = state.values[base + 1]
+        fifo_str = " FIFOMode=1" if ((s1 >> 27) & 1) else ""
+        print(f"        L2_Src1Cfg: 0x{s1:08x}{fifo_str}")
     if state.valid[base + 2]:
-        print(f"        L2_Src2Cfg: 0x{state.values[base+2]:08x}")
+        s2 = state.values[base + 2]
+        fifo_str = " FIFOMode=1" if ((s2 >> 27) & 1) else ""
+        print(f"        L2_Src2Cfg: 0x{s2:08x}{fifo_str}")
         
     # Strides
     print(f"        L2_Src1: Base=0x{state.values[base+4]:x}0 RS=0x{state.values[base+5]:x}0 CS=0x{state.values[base+6]:x}0 DS=0x{state.values[base+7]:x}0 GS=0x{state.values[base+8]:x}0")
@@ -1843,6 +1847,16 @@ def print_l2_h18(state):
     print("        --- L2 Cache Control (0x4100) [H18] ---")
     if state.valid[base]:
         print(f"        L2_Control: 0x{state.values[base]:08x}")
+    if state.valid[base + 1]:
+        s1 = state.values[base + 1]
+        fifo_str = " FIFOMode=1" if ((s1 >> 27) & 1) else ""
+        dr_str = " DoubleRate=1" if (state.subtype == 11 and ((s1 >> 31) & 1)) else ""
+        print(f"        L2_Src1Cfg: 0x{s1:08x}{fifo_str}{dr_str}")
+    if state.valid[base + 2]:
+        s2 = state.values[base + 2]
+        fifo_str = " FIFOMode=1" if ((s2 >> 27) & 1) else ""
+        dr_str = " DoubleRate=1" if (state.subtype == 11 and ((s2 >> 31) & 1)) else ""
+        print(f"        L2_Src2Cfg: 0x{s2:08x}{fifo_str}{dr_str}")
         
     print(f"        L2_Src1: Base=0x{state.values[base+4]:x}0 RS=0x{state.values[base+5]:x}0 CS=0x{state.values[base+6]:x}0 DS=0x{state.values[base+7]:x}0 GS=0x{state.values[base+8]:x}0")
     print(f"        L2_Result: Base=0x{state.values[base+19]:x}0 CS=0x{state.values[base+20]:x}0 RS=0x{state.values[base+21]:x}0 DS=0x{state.values[base+22]:x}0 GS=0x{state.values[base+23]:x}0 Type=0x{state.values[base+18]:x}")
@@ -1877,7 +1891,8 @@ def print_tiledmasrc_h16(state):
         dep_int = (val >> 24) & 0xF
         dep_mode = (val >> 28) & 3
         enable_str = "Enabled" if enable else "Disabled"
-        print(f"        {src_names[i]}DMAConfig : En={enable} ({enable_str}) DSID/Hint={dsid} Tag={tag} DepInt={dep_int} DepMode={dep_mode}")
+        dr_str = " DoubleRate=1" if (state.subtype == 11 and ((val >> 31) & 1)) else ""
+        print(f"        {src_names[i]}DMAConfig : En={enable} ({enable_str}) DSID/Hint={dsid} Tag={tag} DepInt={dep_int} DepMode={dep_mode}{dr_str}")
         
         # Wrap Config
         wrap_word = base + 2 + i
@@ -2623,13 +2638,18 @@ def decode_ane_td_m4(section_data, subtype, dump_reg_blocks, dump_json):
         exceptions = h[5] & 0xFFFFFF
         debug_log_events = h[6] & 0xFFFFFF
         dram_log_events = h[8] & 0xFFFFFF
+        live_outs = h[9]
         if ctrl_flags is not None:
             tsr = ctrl_flags & 1
             tde = (ctrl_flags >> 1) & 1
+            prefetch_dma_en = (ctrl_flags >> 3) & 1
+            trace_en = (ctrl_flags >> 4) & 1
+            ldtid_rdtid_en = (ctrl_flags >> 5) & 1
+            publish = (ctrl_flags >> 6) & 1
             ene = (ctrl_flags >> 16) & 7
             dtid = (struct.unpack_from("<I", section_data, offset + 36)[0] & 0xFFFF) if (tde == 1 and offset + 40 <= total_len) else None
         else:
-            tsr = tde = ene = dtid = None
+            tsr = tde = prefetch_dma_en = trace_en = ldtid_rdtid_en = publish = ene = dtid = None
         # LIT:END(td_header_h16_unpack)
         
         if task_size == 0:
@@ -2669,10 +2689,14 @@ def decode_ane_td_m4(section_data, subtype, dump_reg_blocks, dump_json):
             # LIT:BEGIN(td_header_h16_print)
             print(f"        LogEvents: 0x{log_events:06x} DebugLogEvents: 0x{debug_log_events:06x} DramLogEvents: 0x{dram_log_events:06x} Exceptions: 0x{exceptions:06x}")
             if subtype >= 7:
-                if dtid is not None:
-                    print(f"        TSR: {tsr} TDE: {tde} DTID: 0x{dtid:04x}")
-                else:
-                    print(f"        TSR: {tsr} TDE: {tde}")
+                hdr_extra = ""
+                if prefetch_dma_en: hdr_extra += " PrefetchDMA=1"
+                if trace_en: hdr_extra += " TraceEn=1"
+                if ldtid_rdtid_en: hdr_extra += " LdtidRdtid=1"
+                if publish: hdr_extra += " Publish=1"
+                if live_outs: hdr_extra += f" LiveOuts=0x{live_outs:08x}"
+                if dtid is not None: hdr_extra += f" DTID: 0x{dtid:04x}"
+                print(f"        TSR: {tsr} TDE: {tde}{hdr_extra}")
             # LIT:END(td_header_h16_print)
             task_idx += 1
         else:

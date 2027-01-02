@@ -1016,6 +1016,10 @@
                 <span class="detail-val" id="val-tdma-dstfmt">N/A</span>
               </div>
               <div class="detail-row">
+                <span class="detail-lbl">L2 / TileDMA Mode Flags</span>
+                <span class="detail-val" id="val-dma-modeflags">N/A</span>
+              </div>
+              <div class="detail-row">
                 <span class="detail-lbl">CacheDMA Control</span>
                 <span class="detail-val" id="val-cachedma-ctrl">N/A</span>
               </div>
@@ -1507,6 +1511,22 @@
         document.getElementById('val-tdma-src2fmt').innerText = formatTdmaFmt(dec.tileDma.Src2Fmt, false);
         document.getElementById('val-tdma-dstfmt').innerText = formatTdmaFmt(dec.tileDma.DstFmt, true);
       }
+      const modeFlags = [];
+      if (dec.l2?.Src1Cfg) {
+        const f = [];
+        if (dec.l2.Src1Cfg.fifoMode) f.push('FIFO');
+        if (dec.l2.Src1Cfg.doubleRateMode) f.push('DoubleRate');
+        if (f.length) modeFlags.push(`L2.Src1[${f.join('/')}]`);
+      }
+      if (dec.l2?.Src2Cfg) {
+        const f = [];
+        if (dec.l2.Src2Cfg.fifoMode) f.push('FIFO');
+        if (dec.l2.Src2Cfg.doubleRateMode) f.push('DoubleRate');
+        if (f.length) modeFlags.push(`L2.Src2[${f.join('/')}]`);
+      }
+      if (dec.tileDma?.Src1DoubleRate) modeFlags.push('TDMA.Src1[DoubleRate]');
+      if (dec.tileDma?.Src2DoubleRate) modeFlags.push('TDMA.Src2[DoubleRate]');
+      document.getElementById('val-dma-modeflags').innerText = modeFlags.length ? modeFlags.join(' ') : 'Standard';
       if (dec.cacheDma) {
         const cd = dec.cacheDma;
         document.getElementById('val-cachedma-ctrl').innerText = `En=${cd.enable} Flush=${cd.flush} Sync=${cd.taskSync} ET=0x${cd.et.toString(16)} FL=${cd.fl}`;

@@ -916,7 +916,7 @@ function parseStateRegisters(state, cpusubtype) {
     }
   }
 
-  // 3. L2 cache base addresses
+  // 3. L2 cache base addresses & mode flags
   let l2 = {};
   if (cpusubtype >= 7) {
     const l2Base = 0x1040;
@@ -924,6 +924,24 @@ function parseStateRegisters(state, cpusubtype) {
     l2.Src2Base = (state.values[l2Base + 9] & 0x1FFFF0);
     l2.ResBase = (state.values[l2Base + 19] & 0x1FFFF0);
     l2.SrcIdxBase = (state.values[l2Base + 14] & 0x1FFFF0);
+    if (cpusubtype >= 9) {
+      if (state.valid[l2Base + 1]) {
+        const w = state.values[l2Base + 1];
+        l2.Src1Cfg = {
+          raw: w >>> 0,
+          fifoMode: (w >>> 27) & 1,
+          doubleRateMode: (cpusubtype === 11) ? ((w >>> 31) & 1) : 0
+        };
+      }
+      if (state.valid[l2Base + 2]) {
+        const w = state.values[l2Base + 2];
+        l2.Src2Cfg = {
+          raw: w >>> 0,
+          fifoMode: (w >>> 27) & 1,
+          doubleRateMode: (cpusubtype === 11) ? ((w >>> 31) & 1) : 0
+        };
+      }
+    }
   } else {
     // H15 already uses the H16 register window (with its own L2 offsets).
     const l2Base = cpusubtype === 6 ? 0x1040 : 0x0140;
@@ -1298,6 +1316,14 @@ function parseStateRegisters(state, cpusubtype) {
   }
   if (state.valid[dstFmtWord]) {
     tileDma.DstFmt = decodeTdmaFmt(state.values[dstFmtWord], cpusubtype, true);
+  }
+  if (cpusubtype === 11) {
+    if (state.valid[tdmaSrcBase]) {
+      tileDma.Src1DoubleRate = (state.values[tdmaSrcBase] >>> 31) & 1;
+    }
+    if (state.valid[tdmaSrcBase + 1]) {
+      tileDma.Src2DoubleRate = (state.values[tdmaSrcBase + 1] >>> 31) & 1;
+    }
   }
 
   // 7. CacheDMA & Telemetry (0x5900 / word 0x1640 on H15+)

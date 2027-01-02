@@ -679,7 +679,8 @@ typedef struct {
     uint32_t user_tag : 8;             // [16:23]
     uint32_t dependency_interval : 4;  // [24:27]
     uint32_t dependency_mode : 2;      // [28:29]
-    uint32_t pad1 : 2;                 // [30:31]
+    uint32_t pad1 : 1;                 // [30]
+    uint32_t double_rate_mode : 1;     // [31] (H19: SetTileDmaSrc1/2DoubleRateMode)
   } dmacfg[2];                         // Words 0, 1 (Src1, Src2)
 
   struct {

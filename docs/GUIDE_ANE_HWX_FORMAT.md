@@ -777,6 +777,7 @@ Feeds tile data from DRAM into the Convolution/NE pipeline for up to two sources
 * **cache hint** (`bits [7:4]`): The first of three cache hints (encoding under WrapCfg). The parsers print `bits [7:5]` as `DSID/Hint`, which carries the same information because bit 4 is `0` in all four codes.
 * **user_tag** (`bits [23:16]`): User-defined tag value.
 * **dependency_interval** (`bits [27:24]`) / **dependency_mode** (`bits [29:28]`): Cross-task dependency throttling.
+* **double_rate_mode** (`bit [31]`, H19): Enable TileDMA double-rate mode (`SetTileDmaSrc1/2DoubleRateMode`, set in 1:1 lockstep with `L2_Src1/2Cfg` bit 31).
 
 #### WrapCfg (Words 2-3, one per source)
 * **cache hints** (`bits [3:0]` and `bits [7:4]`): Two `ZinMirCacheHint` values, each encoded `0xE` = `ALLOC`, `0x2` = `NOALLOC`, `0x4` = `DROP`, `0xC` = `DEPRI`. `SetTileDmaSrc1CacheHint` takes three hints and puts the first in `DMAConfig` `bits [7:4]` and the other two here; what distinguishes the three is not known. Compiled `h14`-`h19` files hold only these four values (`0xce` is the most common byte).

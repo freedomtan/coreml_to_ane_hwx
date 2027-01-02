@@ -1106,7 +1106,7 @@
                     <span class="detail-val" id="val-td-tsr">N/A</span>
                   </div>
                   <div class="detail-row">
-                    <span class="detail-lbl">Task Descriptor Enable (TDE)</span>
+                    <span class="detail-lbl">Task Dependency Enable (TDE)</span>
                     <span class="detail-val" id="val-td-tde">N/A</span>
                   </div>
                   <div class="detail-row">
@@ -1550,7 +1550,7 @@
       document.getElementById('val-td-liveouts').innerText = task.header.live_outs !== undefined ? toHex(task.header.live_outs, 8) : "N/A";
       document.getElementById('val-td-tsr').innerText = task.header.tsr !== undefined ? task.header.tsr : "N/A";
       document.getElementById('val-td-tde').innerText = task.header.tde !== undefined ? task.header.tde : "N/A";
-      document.getElementById('val-td-dtid').innerText = task.header.dtid !== undefined ? toHex(task.header.dtid, 8) : "N/A";
+      document.getElementById('val-td-dtid').innerText = task.header.dtid !== undefined ? toHex(task.header.dtid, 4) : "N/A";
       document.getElementById('val-td-prefetchdma').innerText = task.header.prefetch_dma_en !== undefined ? task.header.prefetch_dma_en : "N/A";
       document.getElementById('val-td-traceen').innerText = task.header.trace_en !== undefined ? task.header.trace_en : "N/A";
       document.getElementById('val-td-ldtid').innerText = task.header.ldtid_rdtid_en !== undefined ? task.header.ldtid_rdtid_en : "N/A";

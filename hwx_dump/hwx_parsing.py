@@ -2627,8 +2627,9 @@ def decode_ane_td_m4(section_data, subtype, dump_reg_blocks, dump_json):
             tsr = ctrl_flags & 1
             tde = (ctrl_flags >> 1) & 1
             ene = (ctrl_flags >> 16) & 7
+            dtid = (struct.unpack_from("<I", section_data, offset + 36)[0] & 0xFFFF) if (tde == 1 and offset + 40 <= total_len) else None
         else:
-            tsr = tde = ene = None
+            tsr = tde = ene = dtid = None
         # LIT:END(td_header_h16_unpack)
         
         if task_size == 0:
@@ -2668,7 +2669,10 @@ def decode_ane_td_m4(section_data, subtype, dump_reg_blocks, dump_json):
             # LIT:BEGIN(td_header_h16_print)
             print(f"        LogEvents: 0x{log_events:06x} DebugLogEvents: 0x{debug_log_events:06x} DramLogEvents: 0x{dram_log_events:06x} Exceptions: 0x{exceptions:06x}")
             if subtype >= 7:
-                print(f"        TSR: {tsr} TDE: {tde}")
+                if dtid is not None:
+                    print(f"        TSR: {tsr} TDE: {tde} DTID: 0x{dtid:04x}")
+                else:
+                    print(f"        TSR: {tsr} TDE: {tde}")
             # LIT:END(td_header_h16_print)
             task_idx += 1
         else:
@@ -2679,7 +2683,7 @@ def decode_ane_td_m4(section_data, subtype, dump_reg_blocks, dump_json):
         words = struct.unpack_from(f"<{task_size}I", section_data, offset)
         num_words = task_size
         
-        i = 8 if subtype in (5, 6) else 9
+        i = 8 if subtype in (5, 6) else (10 if tde else 9)
         while i < num_words:
             header = words[i]
             i += 1

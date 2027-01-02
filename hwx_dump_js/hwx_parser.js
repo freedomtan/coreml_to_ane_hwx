@@ -583,7 +583,7 @@ function decodeInstructionStream(view, taskOffset, taskSizeWords, cpusubtype, sc
   const ldtid_rdtid_en = (ctrl_flags !== undefined) ? ((ctrl_flags >> 5) & 0x1) : undefined;
   const publish = (ctrl_flags !== undefined) ? ((ctrl_flags >> 6) & 0x1) : undefined;
   const ene = (ctrl_flags !== undefined) ? ((ctrl_flags >> 16) & 0x7) : undefined;
-  const dtid = (tde === 1) ? view.getUint32(taskOffset + 36, true) : undefined;
+  const dtid = (tde === 1) ? (view.getUint32(taskOffset + 36, true) & 0xFFFF) : undefined;
   // LIT:END(td_header_h16_read)
 
   replayH14PlusRegisters(view, taskOffset, taskSizeWords, cpusubtype, runningState);

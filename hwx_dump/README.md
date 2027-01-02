@@ -137,7 +137,7 @@ typedef struct {
   uint32_t dram_log_events : 24;   // 0x018 (Header[6], dram event ring buffer)
   uint32_t live_outs;       // 0x01c (Header[7], mir_info.live_outs)
   uint32_t ctrl_flags;      // 0x020 (Header[8], H16+ only: tsr[0], tde[1], prefetch_dma_en[3], trace_en[4], ldtid_rdtid_en[5], publish[6], ene[18:16])
-} ane_header_h16_t;         // word 9 (0x024) is the first instruction word
+} ane_header_h16_t;         // word 9 (0x024) is dtid[15:0] if tde==1 (40 B, stream at word 10), else 1st instr word (36 B, stream at word 9)
 ```
 Tasks are 16-byte aligned. If `task_size` is 0, the parser skips to the next alignment boundary.
 

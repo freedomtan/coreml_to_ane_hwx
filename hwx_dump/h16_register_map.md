@@ -32,7 +32,7 @@ SetDefaultValuesToRegisters((uint *)(this + 0x3a8), 0x29, 0x4100, puVar2);
 | `+0x024` | `LiveOuts` | **LiveOuts**: 0-31 (`mir_info.live_outs` via `TdField 50`). | Headers[7] |
 | `+0x028` | `Control Flags`| **TSR**: 0, **TDE**: 1, **PrefetchDMAEn**: 3, **ENE**: 16-18. | Headers[8] |
 
-*Note: H16+ headers are 36 bytes / 9 words (`Headers[0..8]`); word 9 (`0x024`) is the first instruction stream word, not `DTID`.*
+*Note: H16+ headers are 36 bytes / 9 words (`Headers[0..8]`) when `TDE == 0` (stream at word 9), or 40 bytes / 10 words when `TDE == 1` (`Headers[9]` @ `0x024` is `dtid[15:0]`, stream at word 10).*
 
 ## Register Offsets and Meanings
 

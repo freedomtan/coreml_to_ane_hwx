@@ -166,15 +166,16 @@ struct ane_section_header {
 Because the Neural Engine compiles tasks on strict **16-byte alignments**, the compiler often inserts zero-filled padding blocks of 16 bytes between tasks. 
 If your parser reads Word 0 of a task block and finds `task_size === 0`, it means you have hit padding bytes. **Do not crash or stop parsing!** Simply advance your file pointer by 16 bytes and check the next alignment boundary.
 
-### 1. H14+ Task Descriptor Header (32 or 36 bytes)
-The header size depends on the hardware generation:
+### 1. H14+ Task Descriptor Header (32, 36, or 40 bytes)
+The header size depends on the hardware generation and `ctrl_flags.tde`:
 * **H14 / H15**: 32 bytes (8 words, `Header[0..7]`). The instruction stream starts at **word 8**. There is no `ctrl_flags` word.
-* **H16+**: 36 bytes (9 words, `Header[0..8]`). `Header[8]` is `ctrl_flags`; the instruction stream starts at **word 9**.
+* **H16+ (`tde == 0`)**: 36 bytes (9 words, `Header[0..8]`). `Header[8]` is `ctrl_flags`; the instruction stream starts at **word 9**.
+* **H16+ (`tde == 1`)**: 40 bytes (10 words, `Header[0..9]`). `Header[9]` (`0x024`) holds the optional 16-bit `dtid` (Dependent Task ID, `[15:0]`); the instruction stream starts at **word 10** (`0x028`).
 
 > [!IMPORTANT]
-> **Correction (verified against 70 real `.hwx` files).** Earlier revisions of this guide, and `ane_header_h16_t` in `ane_hwx_regs.h`, described a 40-byte H16+ header ending in a `dtid` field at `Header[9]`. That word is not a header field: it is the first word of the instruction stream. Decoding the stream from word 10 silently drops the first instruction (typically the 16-word KernelDMA burst); decoding H14/H15 from word 9 corrupts the Common block. The first-word values `0xFFC01540` (H16+) and `0xB60F0000`/`0x00E001E0` (H14/H15) are instruction headers, not IDs.
+> **Conditional `Header[9] = dtid` (verified against 70 standalone `.hwx` files and an M6 H18g `.hwx` binary).** Earlier revisions unconditionally described a 40-byte H16+ header ending in `dtid` at `Header[9]`, which silently dropped the first instruction (typically the 16-word KernelDMA burst) on standalone models where `tde == 0`. Later checking of a 1 GB M6 H18g `.hwx` binary (1,734,204 tasks) revealed `130,944` tasks with `ctrl_flags.tde == 1` that **do** carry a 16-bit `dtid` word at `Header[9]` (`0x024`, upper 16 bits always 0), pushing the instruction stream to **word 10**. Always gate `Header[9]` / `start_word` on `ctrl_flags.tde`.
 >
-> `ane_header_h16_t` (via `literate/td_header.lit.md`), `hwx_parsing.m`, `hwx_parsing.py`, and `hwx_dump_js/hwx_parser.js` have been updated to the true 36-byte (H16+) / 32-byte (H14/H15) layout without `dtid`, and no longer print `ENE`/`TSR`/`TDE` on H14/H15.
+> `ane_header_h16_t` (via `literate/td_header.lit.md`), `hwx_parsing.m`, `hwx_parsing.py`, and `hwx_dump_js/hwx_parser.js` handle both 36-byte (`tde == 0`) and 40-byte (`tde == 1`) H16+ headers, as well as 32-byte H14/H15 headers without `ENE`/`TSR`/`TDE`.
 
 #### C Structural Representation:
 <!-- LIT:BEGIN(ane_header_h16_doc) -->
@@ -197,7 +198,7 @@ typedef struct __attribute__((packed)) {
     uint32_t live_outs;       // mir_info.live_outs via TdField 50 (0x01c Header[7])
     struct {
         uint32_t tsr : 1;             // Task Status Register Enable (0x020 bit 0)
-        uint32_t tde : 1;             // Task Debug Enable (0x020 bit 1)
+        uint32_t tde : 1;             // Task Dependency Enable (0x020 bit 1; if 1, Header[9] @ 0x024 is dtid)
         uint32_t pad : 1;             // 0x020 bit 2
         uint32_t prefetch_dma_en : 1; // CacheDMA prefetch enable (0x020 bit 3, H15+)
         uint32_t trace_en : 1;        // Perf trace enable (0x020 bit 4, H17+)
@@ -207,7 +208,7 @@ typedef struct __attribute__((packed)) {
         uint32_t ene : 3;             // Execution Node Enables (0x020 bits 16-18)
         uint32_t pad1 : 13;           // 0x020 bits 19-31
     } ctrl_flags;             // 0x020 Header[8] (H16+ only; H14/H15 ends at 0x01c / 32 B)
-} ane_header_h16_t;           // 36 bytes (0x24); word 9 (0x024) is the first instruction word
+} ane_header_h16_t;           // 36 bytes (0x24) when tde==0 (stream at word 9); +4-byte Header[9] dtid when tde==1 (40 B, stream at word 10)
 <!-- LIT:END(ane_header_h16_doc) -->
 
 ---
@@ -1336,7 +1337,6 @@ int main(int argc, char **argv) {
     uint32_t offset = 0x10; // Skip 16-byte ANE section header (section 3)
     int task_count = 0;
     int header_bytes = (header.cpusubtype >= 7) ? 36 : 32;
-    int start_word = (header.cpusubtype >= 7) ? 9 : 8;
 
     while (offset + header_bytes <= text_size) {
         const ANE_task_header_t *task = (const ANE_task_header_t *)(text_data + offset);
@@ -1348,12 +1348,13 @@ int main(int argc, char **argv) {
             continue;
         }
 
+        const uint32_t *instructions = (const uint32_t *)(text_data + offset);
+        int start_word = (header.cpusubtype >= 7) ? ((instructions[8] & 2) ? 10 : 9) : 8;
         if (size_words < (uint32_t)start_word || offset + size_bytes > text_size) break;
 
         printf("\n--- Task #%d (ID: 0x%04x, size: %u bytes) ---\n", task_count++, task->tid, size_bytes);
 
         // Decode task's instruction stream updating running_regs
-        const uint32_t *instructions = (const uint32_t *)(text_data + offset);
         decode_instructions(instructions, size_words, start_word);
 
         // Analyze and print register states
@@ -1378,7 +1379,7 @@ These points were found while writing an independent Haskell parser (`hwx_dump/h
 
 | # | Topic | Finding |
 | :-- | :--- | :--- |
-| 1 | Task header size | H14/H15: 8 words, stream at word 8. H16+: 9 words, stream at word 9. There is no `dtid`. **Fixed in `ane_hwx_regs.h`, all 3 parsers, `literate/td_header.lit.md`, and section 3.** |
+| 1 | Task header size | H14/H15: 8 words, stream at word 8. H16+: 9 words (stream at word 9) when `tde == 0`, or 10 words (`Header[9] = dtid[15:0]`, stream at word 10) when `tde == 1`. Verified on 70 standalone files (`tde == 0`) and 130,944 `tde == 1` tasks in an M6 H18g binary. **Fixed in `ane_hwx_regs.h`, all 3 parsers, `literate/td_header.lit.md`, and section 3.** |
 | 2 | Register-file size | 0x20000 words, not 8192; H13 needs it. **Fixed above (section 5).** |
 | 3 | Block base addresses | H14 uses the old window; H15 uses the `0x4100...` window. **Fixed above (section 5).** |
 | 4 | H13 format | Header + register stream, chained by `next_pointer`; not fixed offsets. **Fixed above (section 8).** |

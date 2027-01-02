@@ -169,7 +169,7 @@ typedef struct __attribute__((packed)) {
   uint32_t live_outs;  // 0x01c (Header[7], mir_info.live_outs via TdField 50)
   struct {
     uint32_t tsr : 1;              // 0x020 bit 0
-    uint32_t tde : 1;              // 0x020 bit 1
+    uint32_t tde : 1;              // 0x020 bit 1: Task Dependency Enable (if 1, Header[9] @ 0x024 is dtid)
     uint32_t pad : 1;              // 0x020 bit 2
     uint32_t prefetch_dma_en : 1;  // 0x020 bit 3 (H15+: CacheDMA prefetch enable)
     uint32_t trace_en : 1;         // 0x020 bit 4 (H17+: SetTdHeaderPerfTraceEn)
@@ -179,7 +179,7 @@ typedef struct __attribute__((packed)) {
     uint32_t ene : 3;              // 0x020 bits 16-18
     uint32_t pad1 : 13;            // 0x020 bits 19-31
   } ctrl_flags;            // 0x020 (Header[8], H16+ only; H14/H15 ends at 0x01c / 32 B)
-} ane_header_h16_t;        // 36 bytes (0x24); word 9 (0x024) is the first instruction word
+} ane_header_h16_t;        // 36 bytes (0x24) when tde==0 (stream at word 9); +4-byte Header[9] dtid when tde==1 (40 B, stream at word 10)
 // LIT:END(ane_header_h16)
 
 typedef struct {

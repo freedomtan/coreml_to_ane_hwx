@@ -2784,9 +2784,10 @@ static void parse_instruction_stream_h16(const uint8_t *ptr, uint32_t offset,
   const uint32_t *words = (const uint32_t *)(ptr + offset);
   int num_words = (hdr->task_size * 4) / 4;
 
-  // H14 (subtype 5) and H15 (subtype 6) task descriptor instruction stream starts at Word 8 (offset 32)
-  // H16+ task descriptor instruction stream starts at Word 9 (offset 36)
-  int i = (state->subtype == 5 || state->subtype == 6) ? 8 : 9;
+  // H14 (subtype 5) and H15 (subtype 6) instruction stream starts at Word 8 (offset 32).
+  // H16+ instruction stream starts at Word 9 (offset 36), or Word 10 (offset 40) when
+  // ctrl_flags.tde == 1 adds the optional Header[9] dtid word.
+  int i = (state->subtype == 5 || state->subtype == 6) ? 8 : (hdr->ctrl_flags.tde ? 10 : 9);
 
   while (i < num_words) {
     uint32_t header = words[i++];
@@ -2982,7 +2983,12 @@ void decode_ane_td_m4(const uint8_t *ptr, size_t total_len, uint32_t subtype,
 printf("        LogEvents: 0x%06x DebugLogEvents: 0x%06x DramLogEvents: 0x%06x Exceptions: 0x%06x\n",
        m4h->log_events, m4h->debug_log_events, m4h->dram_log_events, m4h->exceptions);
 if (subtype >= 7) {
-  printf("        TSR: %d TDE: %d\n", m4h->ctrl_flags.tsr, m4h->ctrl_flags.tde);
+  if (m4h->ctrl_flags.tde && offset + 40 <= total_len) {
+    uint32_t dtid = *(const uint32_t *)(ptr + offset + 36) & 0xFFFF;
+    printf("        TSR: %d TDE: %d DTID: 0x%04x\n", m4h->ctrl_flags.tsr, m4h->ctrl_flags.tde, dtid);
+  } else {
+    printf("        TSR: %d TDE: %d\n", m4h->ctrl_flags.tsr, m4h->ctrl_flags.tde);
+  }
 }
       // LIT:END(td_header_h16_print)
     } else {

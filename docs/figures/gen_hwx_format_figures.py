@@ -382,16 +382,16 @@ def gen_container_and_tasks():
         ("0x18", "dram_log_events (24b)", BLUE_LIGHT, BLUE, 0.29, False),
         ("0x1C", "live_outs (u32)", GRAY_BG, "#9CA3AF", 0.32, False),
         ("0x20", "ctrl_flags: tsr, tde, pre, ene", TEAL_LIGHT, TEAL, 0.34, False),
-        ("0x24", "1st instruction word!\n(NOT dtid — e.g. 0xFFC01540)", RED_LIGHT, RED, 0.48, True),
+        ("0x24", "dtid[15:0] if tde=1 (40 B)\nelse 1st instr word (36 B)", RED_LIGHT, RED, 0.48, True),
     ]
-    draw_header_col(13.68, cw, "H16–H19  (sub 7–11)", "36 B  (9 words)", h16_rows,
+    draw_header_col(13.68, cw, "H16–H19  (sub 7–11)", "36 B  (40 B if tde=1)", h16_rows,
                     ORANGE_MED, ORANGE)
 
     # Erratum callout box at bottom of right panel
     rbox(ax, 10.88, 1.07, 8.26, 0.84,
-         "§3 / §10 Erratum (verified against 70 real .hwx files):\n"
-         "Earlier docs listed a 40 B H16+ header ending in dtid at 0x24 (Header[9]). That word is actually the FIRST instruction\n"
-         "word (stream starts at word 9 on H16+, word 8 on H14/H15). Skipping it silently drops the KernelDMA burst.",
+         "§3 / §10 Erratum (verified on 70 standalone .hwx + M6 H18g binary):\n"
+         "H16+ headers are 36 B (stream at word 9) when tde=0, or 40 B with Header[9] = dtid[15:0] (stream at word 10)\n"
+         "when tde=1 (130,944 / 1,734,204 tasks in M6 H18g). H14/H15 headers are always 32 B (stream at word 8).",
          fc=RED_LIGHT, ec=RED, lw=1.35, fs=7.25, tc="#7F1D1D", r=0.07, linespacing=1.38)
 
     save_fig(fig, "hwx_container_and_tasks")

@@ -50,6 +50,26 @@ Apple updates the ANE hardware with almost every new chip. The architecture vers
 | **H18** | 10 | A19, A19 Pro | Instruction Stream (dense + sparse) | 20 |
 | **H18g / H19** | 11 | M6, A20 Pro | Instruction Stream (dense + sparse) | 24 |
 
+### Feature Timeline by Generation
+
+For the full per-ISA feature matrix (`ZinAneTd<Nu>::Set*` disassembly across 106 setters) and deep-dives on individual subsystems, see:
+- [`GUIDE_ANE_FEATURE_SUPPORT_BY_GENERATION.md`](GUIDE_ANE_FEATURE_SUPPORT_BY_GENERATION.md) — complete per-generation feature table & future ISA targets (`v26`–`v36`)
+- [`GUIDE_ANE_WINOGRAD.md`](GUIDE_ANE_WINOGRAD.md) — 1D/2D Winograd, `DoubleInt8`, `HalfWU`, and `DoubleMacMode`
+- [`GUIDE_H18G_H19_BONDED_NETWORKS.md`](GUIDE_H18G_H19_BONDED_NETWORKS.md) — H18g/H19 dual bonded + nonbonded networks
+- [`ANE_RCAS_ARCHITECTURE_REPORT.md`](ANE_RCAS_ARCHITECTURE_REPORT.md) — RCAS compare-and-swap sorting/ranking pipeline
+
+| Generation (ISA) | Key Format & Hardware Additions |
+| :--- | :--- |
+| **H11–H12** (v5–v6) | Fixed register structs; base `INT8`, weight palettization, sparse weights, group kernel reuse |
+| **H13** (v7) | Linked-list register stream; full PE block (`PE.nl` reduction post-process), L2/TileDMA Src compression, binary sparse weights |
+| **H14** (v11) | Dense + sparse stream (15-bit word addr), 32 B task header, 16 B section header, Texture Engine, `FillLowerNEFirst`, `KernelSparseBlockSize` |
+| **H15** (v8) | Modern `0x4100–0x5900` register window, CacheDMA (`0x5900`), RCAS (`Op=5`), TileDMA Dst compression, PE index broadcast/transpose |
+| **H16** (v17) | 36 B task header (`ctrl_flags`), unpacked 17-bit `Common` dims, native quantization wave (`DoubleInt8Enable`, `KernelAsymQuantEn`, PE input/output zero-offsets) |
+| **H17** (v19) | 32-bit `Common` dims, 1D Winograd (`wino1d`), `KernelDetectZeros`, new `PE_Config` layout/op table, FIFO DMA mode, `PaletteBlockSize`, perf tracing |
+| **H18** (v20) | FP8 / E4M3 activations (`ChannelCfg` widens to 3-bit, `4 = E4M3`), `HalfWU` mode, `TileOverlapPadReflect`, `DoubleMacMode` bit, TileDMA inserted words & rearranged format-word bitfields |
+| **H18g / H19** (v24) | Dual bonded + nonbonded networks (`__RUNTIME` segment, spatial DAG slicing), Multi-Palette LUTs, Double-Rate DMA, NE word 1 inserted (`MacCfg` `0x4908`, `RcasConfig` `0x4918`) |
+| **Future** (v28 / v36) | `UserSlot` DMA addressing + `NEInputTranspose` (v28); 2D Winograd, `DP2AddMode`, first-class `DoubleMacMode`, `INT4`/`E2M1` weights (v36) |
+
 ---
 
 ## 2. Mach-O Container Format for Beginners
@@ -501,7 +521,7 @@ Controls the layout, datatype, and density of model weights. This section descri
 * **sen** (`bit [8]`): Sparse Compression Enable. If `1`, zero-weight pruning is active (skips processing zero weights to save cycles).
 * **reuse** (`bit [10]`): Core weight buffer reuse. If `1`, the engine reuses the weights already stored in the local buffer from the previous layer, avoiding a slow DRAM reload.
 * **sbs_w** (`bits [23:21]`): Sparse block size selector for weights.
-* **asym** (`bit [24]`): Asymmetric Quantization Enable. If `1`, weights use a non-zero zero-point (vs. symmetric quantization).
+* **asym** (`bit [24]`, H16+ only — `STUB` on H15 and earlier): Asymmetric Quantization Enable. If `1`, weights use a non-zero zero-point (vs. symmetric quantization).
 * **detect_zeros** (`bit [28]`, H17+ only): If `1`, the engine skips MAC cycles for zero-valued weights at runtime. Unassigned padding on H16.
 
 #### B. MacCfg Register (NE Block + 1 on H16–H18, + 2 on H19)
@@ -529,7 +549,7 @@ Determines what mathematical operation the core execution units perform.
   * `3`: Abs (Absolute value)
 * **max_pool_en** (`bit [19]`): Fused max-pooling enable.
 * **arg_sel** (`bits [23:20]`): Argument/operand selector (exact semantics per-op; not independently decoded beyond the raw value in `hwx_parsing.py`).
-* **double_int8_en** (`bit [26]`, `DblInt8` in `hwx_parsing.py`'s output): Double-Int8 mode enable — packs two INT8 MACs per cycle. Required whenever `kfmt` is `UINT8` (see [GUIDE_ANE_WINOGRAD.md](GUIDE_ANE_WINOGRAD.md) for the full DoubleInt8/DoubleMacMode format-eligibility contract).
+* **double_int8_en** (`bit [26]`, H16+ only — `STUB` on H15 and earlier; `DblInt8` in `hwx_parsing.py`'s output): Double-Int8 mode enable — packs two INT8 MACs per cycle. Required whenever `kfmt` is `UINT8` (see [GUIDE_ANE_WINOGRAD.md](GUIDE_ANE_WINOGRAD.md) for the full DoubleInt8/DoubleMacMode format-eligibility contract).
 
 **Note**: For H16+, this NE MacCfg activation field (at byte address `0x4904` on H16–H18, `0x4908` on H19) is the primary location for activation functions in convolution operations. Although `PE_Config` (at `0x4500`) defines an `nl` field (`[13:12]` on H16, `[14:12]` on H17–H19), that field is a reduction post-process (`inv`, `rsqrt`, `sqrt`), not an activation; fused element-wise+ReLU uses `Common.MacCfg.task_type` instead (see §6.2).
 
@@ -574,7 +594,7 @@ const char* ZinRCASLayer::OpCodeKindToString(uint32_t op_code) {
 ##### Compiler Lowering Context
 * High-level MIL operations `argsort` and `topk` (and their fused variants with `gather`) lower through `ZinSortLayer` and `ZinTopKLayer`.
 * The compiler pass `ZinRCASDecompositionUtils::CreatePartialSortDecomposition` unrolls the sorting network into a multi-task pipeline of `ZinNERCASLayer` tasks.
-* **Architectural Requirement:** RCAS requires 4 or more Neural Engine cores (`hal_params.ne_supports_rcas = 1`), and starts at H15 (A16/M3): H16 (A17 Pro/M4), H17 (A18 Pro) and H18 (A19) have it too. H13 and H14 do not: `SetRcasMode` for ISA 7 and ISA 11 asserts `Rcas is not supported`, and `argsort` and `topk` fail to compile for them (`InvalidUnit`). H19 (ISA v24) also compiles `argsort` to RCAS tasks: the `RcasConfig` words match H18's, at NE word 6 because of the inserted register, and the whole task sequence appears twice.
+* **Architectural Requirement:** RCAS requires 4 or more Neural Engine cores (`hal_params.ne_supports_rcas = 1`), and starts at H15 (A16/M3): H16 (A17 Pro/M4), H17 (A18 Pro) and H18 (A19) have it too. H13 and H14 do not: `SetRcasMode` for ISA 7 and ISA 11 asserts `Rcas is not supported`, and `argsort` and `topk` fail to compile for them (`InvalidUnit`). H19 (ISA v24) also compiles `argsort` to RCAS tasks: the `RcasConfig` words match H18's, at NE word 6 because of the inserted register, and the whole task sequence appears twice (reflecting H18g/H19 dual-network bundling of `main__nonbonded` + `main__bonded` — see [GUIDE_H18G_H19_BONDED_NETWORKS.md](GUIDE_H18G_H19_BONDED_NETWORKS.md)).
 * **Single Extremum vs. RCAS:** `argmax` and `argmin` do **not** use RCAS; they use the Planar Engine reduction tree (`PE_Config.pool = 2/3`) combined with the NE output index selector (`ArgSel = 2`). See [ANE_RCAS_ARCHITECTURE_REPORT.md](ANE_RCAS_ARCHITECTURE_REPORT.md) for full details.
 
 ---

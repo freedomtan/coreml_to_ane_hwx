@@ -91,7 +91,156 @@ async function testFile(path) {
     console.log(`[PASS] ${path}`);
 }
 
+function denseInsn(wordAddr, values) {
+    const hdr = (wordAddr & 0x7FFF) | (((values.length - 1) & 0x3F) << 15);
+    return [hdr, ...values];
+}
+
+function makeDenseTask(tid, subtype, wordsStream, { exeCycles = 10, liveOuts = 0, ctrlFlags = 0, dtid = null } = {}) {
+    const tde = (ctrlFlags >> 1) & 1;
+    const hdrWords = (subtype === 5 || subtype === 6)
+        ? [0, exeCycles & 0xFFFF, 0, 0, 0, 0, liveOuts >>> 0, ctrlFlags >>> 0]
+        : [0, exeCycles & 0xFFFF, 0, 0, 0, 0, 0, liveOuts >>> 0, ctrlFlags >>> 0];
+    if (tde) {
+        if (dtid === null || dtid === undefined) throw new Error('TDE=1 requires dtid');
+        hdrWords.push(dtid & 0xFFFF);
+    }
+    const allWords = [...hdrWords, ...wordsStream];
+    const taskSize = allWords.length;
+    allWords[0] = (tid & 0xFFFF) | ((taskSize & 0x7FF) << 16);
+    const alignedLen = Math.ceil((taskSize * 4) / 16) * 16;
+    const buf = new Uint8Array(alignedLen);
+    const view = new DataView(buf.buffer);
+    for (let i = 0; i < taskSize; i++) {
+        view.setUint32(i * 4, allWords[i] >>> 0, true);
+    }
+    return buf;
+}
+
+function buildMachoHwx(subtype, tasksBytes) {
+    const textBodyLen = 16 + tasksBytes.reduce((s, b) => s + b.length, 0);
+    const textOffset = 4096;
+    const total = new Uint8Array(textOffset + textBodyLen);
+    const view = new DataView(total.buffer);
+    // mach_header_64
+    view.setUint32(0, 0xBEEFFACE, true);
+    view.setUint32(4, 0x00000080, true);
+    view.setUint32(8, subtype, true);
+    view.setUint32(12, 2, true);
+    view.setUint32(16, 1, true);
+    view.setUint32(20, 72 + 80, true);
+    // LC_SEGMENT_64 __TEXT
+    const segOff = 32;
+    view.setUint32(segOff + 0, 0x19, true);
+    view.setUint32(segOff + 4, 72 + 80, true);
+    '__TEXT'.split('').forEach((c, idx) => total[segOff + 8 + idx] = c.charCodeAt(0));
+    view.setBigUint64(segOff + 32, BigInt(textBodyLen), true);
+    view.setBigUint64(segOff + 40, BigInt(textOffset), true);
+    view.setBigUint64(segOff + 48, BigInt(textBodyLen), true);
+    view.setUint32(segOff + 56, 5, true);
+    view.setUint32(segOff + 60, 5, true);
+    view.setUint32(segOff + 64, 1, true);
+    // section_64 __text
+    const sectOff = segOff + 72;
+    '__text'.split('').forEach((c, idx) => total[sectOff + idx] = c.charCodeAt(0));
+    '__TEXT'.split('').forEach((c, idx) => total[sectOff + 16 + idx] = c.charCodeAt(0));
+    view.setBigUint64(sectOff + 40, BigInt(textBodyLen), true);
+    view.setUint32(sectOff + 48, textOffset, true);
+    view.setUint32(sectOff + 52, 4, true);
+
+    let pos = textOffset + 16;
+    for (const tb of tasksBytes) {
+        total.set(tb, pos);
+        pos += tb.length;
+    }
+    return total;
+}
+
+function getAttr(node, name) {
+    const a = node.attributes.find(x => x.name === name);
+    return a ? a.value : undefined;
+}
+
+function assert(cond, msg) {
+    if (!cond) throw new Error(`Assertion failed: ${msg}`);
+}
+
+async function testSynthetic() {
+    const factory = new hwx.ModelFactory();
+    const openBuf = async (name, bytes) => {
+        const ctx = { identifier: name, stream: new MockStream(bytes) };
+        assert(await factory.match(ctx) === 'hwx', `match ${name}`);
+        return factory.open(ctx);
+    };
+
+    // 1. Synthetic H14 (subtype=5) with TDE=0 and TDE=1
+    const h14s0 = denseInsn(0x0000, [32 | (16 << 16), 0, 0x2A, 8, 16, 32 | (16 << 16), 0, 0, 0]);
+    const h14t0 = makeDenseTask(1, 5, h14s0, { liveOuts: 0x00000003, ctrlFlags: 1 | (1 << 16) });
+    const h14s1 = denseInsn(0x0000, [16 | (8 << 16), 0, 0x2A, 16, 32, 16 | (8 << 16), 0, 0, 0]);
+    const h14t1 = makeDenseTask(2, 5, h14s1, { liveOuts: 0x00000001, ctrlFlags: 1 | (1 << 1) | (1 << 16), dtid: 0x0007 });
+    const m14 = await openBuf('synthetic_h14.hwx', buildMachoHwx(5, [h14t0, h14t1]));
+    const g14 = m14.modules[0];
+    assert(g14.nodes.length === 2, `h14 nodes=${g14.nodes.length}`);
+    assert(JSON.stringify(g14.nodes[0].outputs[0].value[0].type.shape.dimensions) === '[1,16,16,32]', 'h14 t0 out shape');
+    assert(getAttr(g14.nodes[0], 'header_live_outs') === '0x00000003', 'h14 t0 live_outs');
+    assert(getAttr(g14.nodes[0], 'header_ene') === 1, 'h14 t0 ene');
+    assert(getAttr(g14.nodes[1], 'header_tde') === 1, 'h14 t1 tde');
+    assert(getAttr(g14.nodes[1], 'header_dtid') === '0x0007', 'h14 t1 dtid');
+    assert(JSON.stringify(g14.nodes[1].outputs[0].value[0].type.shape.dimensions) === '[1,32,8,16]', 'h14 t1 out shape');
+    console.log('[PASS] synthetic H14 (TDE=0 & TDE=1)');
+
+    // 2. Synthetic H18 (subtype=10): E4M3, HalfWUMode=1, PalBlkSz=2, PE Scale=16.0, DstFmt ZeroPad
+    const chCfgH18 = 4 | (2 << 3) | (4 << 6); // In=E4M3, Src2=FLOAT16, Out=E4M3
+    const neCfgH18 = 1 << 6;                  // HalfWUMode=1
+    const h18Stream = [
+        ...denseInsn(0x0000, [chCfgH18, 64, 64, 64, 0, 64, 64, 64, 0, 1]),
+        ...denseInsn(0x0010, [neCfgH18]),
+        ...denseInsn(0x1142, [0x41800000]), // PE_Scale = 16.0 (FP32)
+        ...denseInsn(0x1240, [3 | (2 << 25) | (1 << 28), 0]), // KernelCfg: E4M3, PalBlkSz=2, DetectZeros=1
+        ...denseInsn(0x1340 + 28, [1 | (4 << 8) | (1 << 24)]), // Src1Fmt E4M3 Saturate
+        ...denseInsn(0x1440 + 16, [1 | (4 << 8) | (1 << 29) | (1 << 28) | (1 << 31)]), // DstFmt ZeroPad(F=1,L=1,Left=0,Right=1)
+    ];
+    const m18 = await openBuf('synthetic_h18.hwx', buildMachoHwx(10, [makeDenseTask(0, 10, h18Stream, { ctrlFlags: 1 })]));
+    const n18 = m18.modules[0].nodes[0];
+    assert(getAttr(n18, 'in_format') === 'E4M3', 'h18 in_format');
+    assert(getAttr(n18, 'src2_in_format') === 'FLOAT16', 'h18 src2_in_format');
+    assert(getAttr(n18, 'out_format') === 'E4M3', 'h18 out_format');
+    assert(getAttr(n18, 'half_wu_mode') === 1, 'h18 half_wu_mode');
+    assert(getAttr(n18, 'ne_palette_block_size') === 2, 'h18 pal_blk_sz');
+    assert(getAttr(n18, 'pe_scale') === 16, 'h18 pe_scale');
+    assert(getAttr(n18, 'tdma_src1_fmt').includes('Saturate'), 'h18 src1_fmt');
+    assert(getAttr(n18, 'tdma_dst_fmt').includes('ZeroPad(F=1,L=1,Left=0,Right=1)'), 'h18 dst_fmt');
+    assert(!getAttr(n18, 'registers').some(r => r.startsWith('Unknown Block')), 'h18 no unknown blocks');
+    console.log('[PASS] synthetic H18 (E4M3, HalfWUMode, PalBlkSz, PE Scale, ZeroPad)');
+
+    // 3. Synthetic H19 (subtype=11): Publish, PrefetchDMA, LiveOuts, KernelCfg2, FIFOMode, DoubleRate, TDE=1 DTID
+    const h19s0 = [
+        ...denseInsn(0x0000, [0x22, 16, 1, 128, 0, 16, 1, 64, 0, 1]),
+        ...denseInsn(0x1041, [(1 << 27) | (1 << 31)]), // L2_Src1Cfg: FIFOMode=1 DoubleRate=1
+        ...denseInsn(0x1241, [1 | (4 << 1)]),          // NE KernelCfg2
+        ...denseInsn(0x1340, [1 | (1 << 31)]),         // Src1DMAConfig DoubleRate=1
+        ...denseInsn(0x1541, [1 | (4 << 1) | (2 << 6)]), // KDMA KernelCfg2
+    ];
+    const h19t0 = makeDenseTask(1, 11, h19s0, { liveOuts: 5, ctrlFlags: 1 | (1 << 3) | (1 << 6) | (1 << 16) });
+    const h19s1 = denseInsn(0x0000, [0x22, 128, 1, 64, 0, 128, 1, 64, 0, 1]);
+    const h19t1 = makeDenseTask(2, 11, h19s1, { ctrlFlags: 1 | (1 << 1) | (1 << 4) | (1 << 5) | (1 << 16), dtid: 0x0013 });
+    const m19 = await openBuf('synthetic_h19.hwx', buildMachoHwx(11, [h19t0, h19t1]));
+    const g19 = m19.modules[0];
+    assert(getAttr(g19.nodes[0], 'header_publish') === 1, 'h19 t0 publish');
+    assert(getAttr(g19.nodes[0], 'header_prefetch_dma') === 1, 'h19 t0 prefetch_dma');
+    assert(getAttr(g19.nodes[0], 'header_live_outs') === '0x00000005', 'h19 t0 live_outs');
+    assert(getAttr(g19.nodes[0], 'ne_kernel_cfg2') === 'MultiPal=1 PalGroupLog2=4 SizeOneLutLog2=2', 'h19 t0 kernel_cfg2');
+    assert(getAttr(g19.nodes[0], 'l2_mode_flags') === 'Src1:FIFOMode=1 Src1:DoubleRate=1', 'h19 t0 l2_mode_flags');
+    assert(getAttr(g19.nodes[0], 'tdma_double_rate') === 'Src1=1', 'h19 t0 tdma_double_rate');
+    assert(getAttr(g19.nodes[1], 'header_tde') === 1, 'h19 t1 tde');
+    assert(getAttr(g19.nodes[1], 'header_ldtid_rdtid') === 1, 'h19 t1 ldtid_rdtid');
+    assert(getAttr(g19.nodes[1], 'header_dtid') === '0x0013', 'h19 t1 dtid');
+    console.log('[PASS] synthetic H19 (Publish, KernelCfg2, FIFOMode, DoubleRate, TDE=1 DTID)');
+}
+
 async function main() {
+    await testSynthetic();
+
     const testFiles = [
         "./pytorch_fp8_conv.mlmodelc/model.hwx",
         "./resnet50_fp16_m4/864A55188C0CF96F9B8AC6F768721ED331239D2D6235C0F9C02D14C9EF047E1F/model.hwx",

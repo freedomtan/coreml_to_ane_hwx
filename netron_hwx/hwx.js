@@ -261,10 +261,28 @@ hwx.Graph = class {
             attributes.push(new hwx.Argument('size_bytes', task.sizeBytes));
             attributes.push(new hwx.Argument('cycles', task.header.exe_cycles));
             attributes.push(new hwx.Argument('in_format', d.inFormat));
+            if (d.src2InFormat && d.src2InFormat !== d.inFormat) {
+                attributes.push(new hwx.Argument('src2_in_format', d.src2InFormat));
+            }
             attributes.push(new hwx.Argument('out_format', d.outFormat));
+
+            if (task.header) {
+                if (task.header.ene !== undefined) attributes.push(new hwx.Argument('header_ene', task.header.ene));
+                if (task.header.tde === 1) {
+                    attributes.push(new hwx.Argument('header_tde', 1));
+                    if (task.header.dtid !== undefined) attributes.push(new hwx.Argument('header_dtid', hwx.Parser.toHex(task.header.dtid, 4)));
+                }
+                if (task.header.publish === 1) attributes.push(new hwx.Argument('header_publish', 1));
+                if (task.header.prefetch_dma_en === 1) attributes.push(new hwx.Argument('header_prefetch_dma', 1));
+                if (task.header.ldtid_rdtid_en === 1) attributes.push(new hwx.Argument('header_ldtid_rdtid', 1));
+                if (task.header.live_outs) attributes.push(new hwx.Argument('header_live_outs', hwx.Parser.toHex(task.header.live_outs, 8)));
+            }
 
             if (d.taskInfo && d.taskInfo.taskType) {
                 attributes.push(new hwx.Argument('common_task_type', d.taskInfo.taskType));
+            }
+            if (d.taskInfo?.neCfg?.halfWUMode) {
+                attributes.push(new hwx.Argument('half_wu_mode', d.taskInfo.neCfg.halfWUMode));
             }
 
             // Conv attributes
@@ -286,6 +304,20 @@ hwx.Graph = class {
                 if (d.ne.asym) attributes.push(new hwx.Argument('ne_asym', d.ne.asym));
                 if (d.ne.reuse) attributes.push(new hwx.Argument('ne_reuse', d.ne.reuse));
                 if (d.ne.detectZeros && d.ne.detectZeros !== 'N/A') attributes.push(new hwx.Argument('ne_detect_zeros', d.ne.detectZeros));
+                if (d.ne.paletteBlockSize) attributes.push(new hwx.Argument('ne_palette_block_size', d.ne.paletteBlockSize));
+                if (d.ne.kernelCfg2) {
+                    const kc2 = d.ne.kernelCfg2;
+                    const parts = [`MultiPal=${kc2.multiPaletteEn}`, `PalGroupLog2=${kc2.paletteGroupSizeLog2}`];
+                    if (kc2.sizeOneLutLog2 !== undefined) parts.push(`SizeOneLutLog2=${kc2.sizeOneLutLog2}`);
+                    attributes.push(new hwx.Argument('ne_kernel_cfg2', parts.join(' ')));
+                }
+                if (d.ne.rcasConfig) {
+                    const rc = d.ne.rcasConfig;
+                    attributes.push(new hwx.Argument('ne_rcas_config', `KeyMask=${hwx.Parser.toHex(rc.keyMask, 2)} CmpBit=${rc.cmpBit} Axis=${rc.axis} SenseBit=${rc.senseBit} Mode=${rc.mode}`));
+                }
+                if (d.ne.roundMode) {
+                    attributes.push(new hwx.Argument('ne_round_mode', `Mode=${d.ne.roundMode.srMode} Bits=${d.ne.roundMode.srIntBits}`));
+                }
             }
 
             // PE attributes
@@ -296,6 +328,39 @@ hwx.Graph = class {
                 if (d.pe.nlMode !== 'None') attributes.push(new hwx.Argument('pe_nl_mode', d.pe.nlMode));
                 attributes.push(new hwx.Argument('pe_lut_enabled', d.pe.lutEn));
                 attributes.push(new hwx.Argument('pe_red_keep', d.pe.redKeep));
+                if (d.pe.scale !== undefined) attributes.push(new hwx.Argument('pe_scale', d.pe.scale));
+                if (d.pe.bias !== undefined) attributes.push(new hwx.Argument('pe_bias', d.pe.bias));
+                if (d.pe.preScale !== undefined) attributes.push(new hwx.Argument('pe_pre_scale', d.pe.preScale));
+                if (d.pe.finalScale !== undefined) attributes.push(new hwx.Argument('pe_final_scale', d.pe.finalScale));
+            }
+
+            // L2 / TileDMA mode flags & formats
+            if (d.l2) {
+                const l2Flags = [];
+                if (d.l2.Src1Cfg?.fifoMode) l2Flags.push('Src1:FIFOMode=1');
+                if (d.l2.Src1Cfg?.doubleRateMode) l2Flags.push('Src1:DoubleRate=1');
+                if (d.l2.Src2Cfg?.fifoMode) l2Flags.push('Src2:FIFOMode=1');
+                if (d.l2.Src2Cfg?.doubleRateMode) l2Flags.push('Src2:DoubleRate=1');
+                if (l2Flags.length > 0) attributes.push(new hwx.Argument('l2_mode_flags', l2Flags.join(' ')));
+            }
+            if (d.tileDma) {
+                const dr = [];
+                if (d.tileDma.Src1DoubleRate) dr.push('Src1=1');
+                if (d.tileDma.Src2DoubleRate) dr.push('Src2=1');
+                if (dr.length > 0) attributes.push(new hwx.Argument('tdma_double_rate', dr.join(' ')));
+                if (d.tileDma.Src1Fmt) {
+                    const s1 = d.tileDma.Src1Fmt;
+                    let txt = s1.name;
+                    if (s1.e4m3OverflowName) txt += ` (${s1.e4m3OverflowName})`;
+                    attributes.push(new hwx.Argument('tdma_src1_fmt', txt));
+                }
+                if (d.tileDma.DstFmt) {
+                    const df = d.tileDma.DstFmt;
+                    const zp = df.zeroPad;
+                    let txt = df.name;
+                    if (zp) txt += ` ZeroPad(F=${zp.first},L=${zp.last},Left=${zp.left},Right=${zp.right})`;
+                    attributes.push(new hwx.Argument('tdma_dst_fmt', txt));
+                }
             }
 
             // Memory Addresses
@@ -472,8 +537,9 @@ hwx.Graph.inferConnectionsAndGathers = function(tasks, rawMode = false) {
     }
     groups.push(cur);
 
-    const tdmaSrcBaseWord = (cpusubtype >= 7) ? 0x1344 : 0x0444;
-    const tdmaDstBaseWord = (cpusubtype >= 7) ? 0x1442 : 0x0542;
+    const tdmaShift = (cpusubtype >= 10) ? 2 : 0;
+    const tdmaSrcBaseWord = (cpusubtype >= 6) ? (0x1344 + tdmaShift) : 0x0444;
+    const tdmaDstBaseWord = (cpusubtype >= 6) ? (0x1442 + tdmaShift) : 0x0542;
 
     // 2. Build group metadata with buffer address ranges
     const groupMeta = groups.map((g, idx) => {
@@ -982,7 +1048,7 @@ hwx.Parser = {
             case 5: return "H14 (A15/M2)";
             case 6: return "H15 (A16/M3)";
             case 7: return "H16 (A17 Pro/M4)";
-            case 9: return "H17 (A18 Pro)";
+            case 9: return "H17 (A18 Pro/M5)";
             case 10: return "H18 (A19)";
             case 11: return "H18g (M6) / H19 (A20 Pro)";
             default: return "Unknown Subtype (" + subtype + ")";
@@ -997,6 +1063,179 @@ hwx.Parser = {
             case 4: return "E4M3";
             default: return "Unknown(" + fmt + ")";
         }
+    },
+
+    getKernelFmtName(kfmt) {
+        const kfmtNames = ["UINT8", "INT8", "FLOAT16", "E4M3", "INT4", "E2M1"];
+        return kfmtNames[kfmt] !== undefined ? kfmtNames[kfmt] : "Unknown(" + kfmt + ")";
+    },
+
+    getHwTensorFormatNameV17(mode, memFmt, trunc, shift) {
+        if (memFmt === 4) return "E4M3";
+        if (mode === 3 && memFmt === 3 && shift === 1) return "FLOAT32";
+        if (mode === 1 && memFmt === 2 && trunc === 3) return "FLOAT16";
+        if (mode === 0 && memFmt === 1) return "INT8";
+        if (mode === 0 && memFmt === 0 && shift === 0 && trunc === 0) return "UINT8";
+        if (mode === 1 && memFmt === 2 && trunc === 1 && shift === 0) return "RAW12";
+        if (mode === 1 && memFmt === 0 && trunc === 1 && shift === 1) return "Y12";
+        if (mode === 2 && memFmt === 3) return "INT16";
+        if (mode === 2 && memFmt === 0 && shift === 1) return "Packed10 (Deprecated?)";
+        if (mode === 1 && trunc === 3 && shift === 1) {
+            if (memFmt === 0) return "RAW10";
+            if (memFmt === 1) return "Y10";
+            if (memFmt === 2) return "RAW10/Y10 (Shared)";
+        }
+        return "UNKNOWN";
+    },
+
+    decodeAneFloatReg(val) {
+        if (!this._floatBuf) {
+            this._floatBuf = new ArrayBuffer(4);
+            this._floatView = new DataView(this._floatBuf);
+        }
+        const bits = (val & 0xFFF80000) ? (val >>> 0) : (((val & 0x7FFFF) << 13) >>> 0);
+        this._floatView.setUint32(0, bits, true);
+        return this._floatView.getFloat32(0, true);
+    },
+
+    decodeTdmaFmt(w, subtype, isDst) {
+        const mode = w & 3;
+        const offsetCh = (w >>> 16) & 7;
+        let memFmt, trunc, shift, interleave, cmpVec, zeroPad, e4m3Overflow;
+        if (subtype >= 10) {
+            interleave = (w >>> 4) & 0xF;
+            memFmt = (w >>> 8) & 7;
+            trunc = (w >>> 12) & 3;
+            shift = (w >>> 15) & 1;
+            cmpVec = (w >>> 20) & 0xF;
+            zeroPad = {
+                first: (w >>> 29) & 1,
+                last: (w >>> 28) & 1,
+                left: (w >>> 30) & 1,
+                right: (w >>> 31) & 1
+            };
+            if (!isDst) {
+                e4m3Overflow = (w >>> 24) & 1;
+            }
+        } else {
+            trunc = (w >>> 4) & 7;
+            shift = (w >>> 8) & (isDst ? 7 : 0xF);
+            memFmt = (w >>> 12) & 3;
+            interleave = (w >>> 24) & 0xF;
+            cmpVec = (w >>> 28) & 0xF;
+            zeroPad = {
+                first: (w >>> 21) & 1,
+                last: (w >>> 20) & 1,
+                left: 0,
+                right: 0
+            };
+        }
+        const name = this.getHwTensorFormatNameV17(mode, memFmt, trunc, shift);
+        const res = {
+            raw: w >>> 0,
+            mode,
+            memFmt,
+            trunc,
+            shift,
+            offsetCh,
+            interleave,
+            cmpVec,
+            name,
+            zeroPad
+        };
+        if (e4m3Overflow !== undefined) {
+            res.e4m3Overflow = e4m3Overflow;
+            res.e4m3OverflowName = e4m3Overflow ? "Saturate" : "NaN";
+        }
+        return res;
+    },
+
+    recoverDimensionsFromL2Cache(state) {
+        const REG_L2_PACKED_CHANNELS_1 = 0x1044;
+        const REG_L2_POOL_STRIDE = 0x1045;
+        const REG_L2_OP_DISCRIMINATOR = 0x1046;
+        const REG_L2_CACHE_STRIDE = 0x1047;
+        const REG_L2_PACKED_CHANNELS_2 = 0x1053;
+        const REG_TILEDMA_SRC1_ROW_STRIDE = 0x1340 + 6;
+        const REG_TILEDMA_SRC1_PLANE_STRIDE = 0x1340 + 7;
+        const REG_TILEDMA_SRC1_FMT = 0x1340 + 26;
+        const REG_TDMA_DST_CHANNELS = 0x1442;
+
+        let inw = 0, inh = 0, inc = 0;
+
+        if (state.valid[REG_TILEDMA_SRC1_ROW_STRIDE] && state.valid[REG_TILEDMA_SRC1_FMT]) {
+            const rowStride = state.values[REG_TILEDMA_SRC1_ROW_STRIDE];
+            const fmt = state.values[REG_TILEDMA_SRC1_FMT];
+            const memFmt = (fmt >>> 12) & 3;
+            const bytesPerPixel = memFmt === 3 ? 4 : (memFmt === 2 ? 2 : 1);
+            if (rowStride > 0 && bytesPerPixel > 0) {
+                const w = Math.floor(rowStride / bytesPerPixel);
+                if (w >= 7 && w <= 4096) {
+                    inw = w;
+                    if (state.valid[REG_TILEDMA_SRC1_PLANE_STRIDE]) {
+                        const planeStride = state.values[REG_TILEDMA_SRC1_PLANE_STRIDE];
+                        if (planeStride > 0) {
+                            inh = Math.floor(planeStride / rowStride);
+                        }
+                    }
+                }
+            }
+        }
+
+        let usePoolStride = false;
+        if (state.valid[REG_L2_OP_DISCRIMINATOR]) {
+            const opDisc = state.values[REG_L2_OP_DISCRIMINATOR];
+            if ((opDisc & 0xF0) === 0x10) usePoolStride = true;
+        } else if (state.valid[REG_L2_POOL_STRIDE] && !state.valid[REG_L2_CACHE_STRIDE]) {
+            usePoolStride = true;
+        }
+
+        if (usePoolStride && state.valid[REG_L2_POOL_STRIDE]) {
+            const candidate = Math.floor(state.values[REG_L2_POOL_STRIDE] / 4);
+            if (candidate >= 7 && candidate <= 224) {
+                inw = candidate;
+                inh = candidate;
+            }
+        }
+
+        if (inw === 0 && state.valid[REG_L2_CACHE_STRIDE]) {
+            const stride = state.values[REG_L2_CACHE_STRIDE];
+            const commonDims = [224, 112, 56, 28, 14, 7];
+            const factors = [16, 32, 64, 128, 256, 512];
+            for (let k = 0; k < commonDims.length; k++) {
+                if (stride % factors[k] === 0 && stride / factors[k] === commonDims[k]) {
+                    inw = commonDims[k];
+                    inh = commonDims[k];
+                    break;
+                }
+            }
+            if (inw === 0) {
+                const allFactors = [4, 8, 16, 32, 64, 128];
+                for (let k = 0; k < allFactors.length; k++) {
+                    const candidate = Math.floor(stride / allFactors[k]);
+                    if (candidate >= 7 && candidate <= 224) {
+                        inw = candidate;
+                        inh = candidate;
+                        break;
+                    }
+                }
+            }
+        }
+
+        if (inc === 0 && state.valid[REG_L2_PACKED_CHANNELS_2]) {
+            const c = (state.values[REG_L2_PACKED_CHANNELS_2] >>> 16) & 0xFFFF;
+            if (c > 0 && c < 512) inc = c;
+        }
+        if (inc === 0 && state.valid[REG_L2_PACKED_CHANNELS_1]) {
+            const c = (state.values[REG_L2_PACKED_CHANNELS_1] >>> 16) & 0xFFFF;
+            if (c > 0 && c < 512) inc = c;
+        }
+        if (inc === 0 && state.valid[REG_TDMA_DST_CHANNELS]) {
+            const c = (state.values[REG_TDMA_DST_CHANNELS] >>> 16) & 0xFFFF;
+            if (c > 0 && c < 512) inc = c;
+        }
+
+        return { inw, inh, inc };
     },
 
     parse(arrayBuffer) {
@@ -1144,8 +1383,9 @@ hwx.Parser = {
                 valid: new Uint8Array(8192),
                 subtype: cpusubtype
             };
+            const hdrSize = (cpusubtype === 5 || cpusubtype === 6) ? 32 : 36;
 
-            while (curOffset + 36 <= total_len) {
+            while (curOffset + hdrSize <= total_len) {
                 const tid_and_size = view.getUint32(taskOffset + curOffset, true);
                 const task_size = (tid_and_size >> 16) & 0x7FF;
 
@@ -1159,6 +1399,8 @@ hwx.Parser = {
                     break;
                 }
 
+                runningState.values.fill(0);
+                runningState.valid.fill(0);
                 const parsedTask = this.decodeInstructionStream(view, taskOffset + curOffset, task_size, cpusubtype, runningState);
                 parsedTask.taskIndex = taskNum++;
                 parsedTask.fileOffset = taskOffset + curOffset;
@@ -1184,15 +1426,19 @@ hwx.Parser = {
         let src1 = null;
         let src2 = null;
 
-        if (cpusubtype >= 7) {
+        if (cpusubtype >= 6) {
             const regs = task.activeRegisters || [];
-            const rDst = regs.find(r => r.addrWord === "0x1442");
-            const rSrc1 = regs.find(r => r.addrWord === "0x1344");
-            const rSrc2 = regs.find(r => r.addrWord === "0x134A");
+            const shift = cpusubtype >= 10 ? 2 : 0;
+            const wDst = this.toHex(0x1442 + shift, 4);
+            const wSrc1 = this.toHex(0x1344 + shift, 4);
+            const wSrc2 = this.toHex(0x134A + shift, 4);
+            const rDst = regs.find(r => r.addrWord === wDst);
+            const rSrc1 = regs.find(r => r.addrWord === wSrc1);
+            const rSrc2 = regs.find(r => r.addrWord === wSrc2);
             if (rDst && rDst.val !== "0x00000000") dst = rDst.val;
             if (rSrc1 && rSrc1.val !== "0x00000000") src1 = rSrc1.val;
             if (rSrc2 && rSrc2.val !== "0x00000000") src2 = rSrc2.val;
-        } else if (cpusubtype === 5 || cpusubtype === 6) {
+        } else if (cpusubtype === 5) {
             const regs = task.activeRegisters || [];
             const rDst = regs.find(r => r.addrWord === "0x0542");
             const rSrc1 = regs.find(r => r.addrWord === "0x0444");
@@ -1216,28 +1462,39 @@ hwx.Parser = {
                 valid: new Uint8Array(8192),
                 subtype: cpusubtype
             };
+        } else {
+            runningState.values.fill(0);
+            runningState.valid.fill(0);
+            runningState.subtype = cpusubtype;
         }
 
+        const isH14H15 = (cpusubtype === 5 || cpusubtype === 6);
         const tid_and_size = view.getUint32(taskOffset + 0, true);
         const exe_cycles_raw = view.getUint32(taskOffset + 4, true);
-        const log_events = view.getUint32(taskOffset + 8, true);
-        const exceptions = view.getUint32(taskOffset + 12, true);
-        const debug_log_events = view.getUint32(taskOffset + 16, true);
-        const debug_exceptions = view.getUint32(taskOffset + 20, true);
-        const dram_log_events = view.getUint32(taskOffset + 24, true);
-        const unknown_flags = view.getUint32(taskOffset + 28, true);
-        const ctrl_flags = view.getUint32(taskOffset + 32, true);
-        const dtid_raw = view.getUint32(taskOffset + 36, true);
+        const log_events = view.getUint32(taskOffset + 8, true) & 0xFFFFFF;
+        const exceptions = view.getUint32(taskOffset + 12, true) & 0xFFFFFF;
+        const debug_log_events = view.getUint32(taskOffset + 16, true) & 0xFFFFFF;
+        const debug_exceptions = view.getUint32(taskOffset + 20, true) & 0xFFFFFF;
+        const dram_log_events = isH14H15 ? 0 : (view.getUint32(taskOffset + 24, true) & 0xFFFFFF);
+        const live_outs = view.getUint32(taskOffset + (isH14H15 ? 24 : 28), true);
+        const ctrl_flags = view.getUint32(taskOffset + (isH14H15 ? 28 : 32), true);
 
         const tid = tid_and_size & 0xFFFF;
         const task_size = (tid_and_size >> 16) & 0x7FF;
         const exe_cycles = exe_cycles_raw & 0xFFFF;
         const tsr = ctrl_flags & 0x1;
         const tde = (ctrl_flags >> 1) & 0x1;
+        const prefetch_dma_en = (ctrl_flags >> 3) & 0x1;
+        const trace_en = (ctrl_flags >> 4) & 0x1;
+        const ldtid_rdtid_en = (ctrl_flags >> 5) & 0x1;
+        const publish = (ctrl_flags >> 6) & 0x1;
         const ene = (ctrl_flags >> 16) & 0x7;
-        const dtid = dtid_raw & 0xFFFF;
+        const dtidOff = isH14H15 ? 32 : 36;
+        const dtid = (tde === 1 && taskOffset + dtidOff + 4 <= view.byteLength)
+            ? (view.getUint32(taskOffset + dtidOff, true) & 0xFFFF)
+            : undefined;
 
-        const startWord = (cpusubtype === 5 || cpusubtype === 6) ? 8 : 9;
+        const startWord = (isH14H15 ? 8 : 9) + (tde === 1 ? 1 : 0);
         let i = startWord;
         const writtenRegisters = new Set();
 
@@ -1290,10 +1547,14 @@ hwx.Parser = {
                 debug_log_events,
                 debug_exceptions,
                 dram_log_events,
-                unknown_flags,
+                live_outs,
                 ctrl_flags,
                 tsr,
                 tde,
+                prefetch_dma_en,
+                trace_en,
+                ldtid_rdtid_en,
+                publish,
                 ene,
                 dtid
             },
@@ -1476,50 +1737,80 @@ hwx.Parser = {
     },
 
     parseStateRegisters(state, cpusubtype) {
-        let win = 0, hin = 0, cin = 0, din = 1;
-        let wout = 0, hout = 0, cout = 0, dout = 1;
-        let inFmtName = "FLOAT16";
-        let outFmtName = "FLOAT16";
+        let win = 0, hin = 0, cin = 0, din = 0;
+        let wout = 0, hout = 0, cout = 0, dout = 0;
+        let inFmtName = "INT8";
+        let src2InFmtName = "INT8";
+        let outFmtName = "INT8";
+        let commonBase = 0;
 
         if (cpusubtype >= 7) {
-            win = state.values[1] & 0x1FFFF;
-            hin = state.values[2] & 0x1FFFF;
-            cin = state.values[3] & 0x1FFFF;
-            din = (state.values[4] & 0x1FFFF) || 1;
-            wout = state.values[5] & 0x1FFFF;
-            hout = state.values[6] & 0x1FFFF;
-            cout = state.values[7] & 0x1FFFF;
-            dout = (state.values[8] & 0x1FFFF) || 1;
+            const l2Rec = this.recoverDimensionsFromL2Cache(state);
+            if (l2Rec.inw > 0 && l2Rec.inh > 0) {
+                for (let i = 0; i < 5; i++) {
+                    const tw = state.values[i + 1] & 0x1FFFF;
+                    const th = state.values[i + 2] & 0x1FFFF;
+                    if (tw === l2Rec.inw && th === l2Rec.inh) {
+                        commonBase = i;
+                        break;
+                    }
+                }
+            }
 
-            let chCfgBase = 0;
+            win = state.values[commonBase + 1] & 0x1FFFF;
+            hin = state.values[commonBase + 2] & 0x1FFFF;
+            cin = state.values[commonBase + 3] & 0x1FFFF;
+            din = state.values[commonBase + 4] & 0x1FFFF;
+            wout = state.values[commonBase + 5] & 0x1FFFF;
+            hout = state.values[commonBase + 6] & 0x1FFFF;
+            cout = state.values[commonBase + 7] & 0x1FFFF;
+            dout = state.values[commonBase + 8] & 0x1FFFF;
+
+            let chCfgBase = commonBase;
             if (cpusubtype === 7 &&
                 (win === 0 || win >= 65536 || hin >= 65536 || cin >= 65536 || state.values[0] === 0)) {
                 const test_w = state.values[0x0b] & 0x1FFFF;
                 const test_h = state.values[0x0c] & 0x1FFFF;
                 const test_c = state.values[0x0d] & 0x1FFFF;
                 if (test_w > 0 && test_w < 10000 && test_h <= test_w && test_h < 10000 && test_c > 0 && test_c < 10000) {
-                    win = test_w;
-                    hin = test_h;
-                    cin = test_c;
+                    commonBase = 0x0a;
                     chCfgBase = 0x0a;
+                    win = state.values[0x0b] & 0x1FFFF;
+                    hin = state.values[0x0c] & 0x1FFFF;
+                    cin = state.values[0x0d] & 0x1FFFF;
+                    din = state.values[0x0e] & 0x1FFFF;
+                    wout = state.values[0x0f] & 0x1FFFF;
+                    hout = state.values[0x10] & 0x1FFFF;
+                    cout = state.values[0x11] & 0x1FFFF;
+                    dout = state.values[0x12] & 0x1FFFF;
                 }
             }
 
-            let inFmtVal, outFmtVal;
+            if (win === 0 && l2Rec.inw > 0) {
+                win = l2Rec.inw;
+                hin = l2Rec.inh;
+                cin = l2Rec.inc;
+            }
+
+            let inFmtVal, src2InFmtVal, outFmtVal;
             if (!state.valid[0]) {
                 inFmtVal = 2;
+                src2InFmtVal = 2;
                 outFmtVal = 2;
             } else {
                 const chCfgWord = state.values[chCfgBase];
                 if (cpusubtype >= 10) {
                     inFmtVal = chCfgWord & 7;
+                    src2InFmtVal = (chCfgWord >> 3) & 7;
                     outFmtVal = (chCfgWord >> 6) & 7;
                 } else {
                     inFmtVal = chCfgWord & 3;
+                    src2InFmtVal = (chCfgWord >> 2) & 3;
                     outFmtVal = (chCfgWord >> 4) & 3;
                 }
             }
             inFmtName = this.getChFmtName(inFmtVal);
+            src2InFmtName = this.getChFmtName(src2InFmtVal);
             outFmtName = this.getChFmtName(outFmtVal);
         } else {
             const indim = state.values[0];
@@ -1527,22 +1818,32 @@ hwx.Parser = {
             win = indim & 0x7FFF;
             hin = (indim >> 16) & 0x7FFF;
             cin = state.values[3] & 0x1FFFF;
+            din = state.values[1] & 0x7FFF;
             cout = state.values[4] & 0x1FFFF;
             wout = outdim & 0x7FFF;
             hout = (outdim >> 16) & 0x7FFF;
+            dout = state.values[6] & 0x7FFF;
+
+            const chCfg = state.valid[2] ? state.values[2] : 0x2A;
+            inFmtName = this.getChFmtName(chCfg & 3);
+            src2InFmtName = this.getChFmtName((chCfg >> 2) & 3);
+            outFmtName = this.getChFmtName((chCfg >> 4) & 3);
         }
 
-        const conv = state.values[cpusubtype >= 7 ? 10 : 8];
+        const convWordIdx = cpusubtype >= 7 ? (commonBase + 10) : 8;
+        const conv = state.values[convWordIdx];
         let convConfig = null;
-        if (conv) {
+        if (conv && state.valid[convWordIdx]) {
             const kw = conv & 0x3F;
             const kh = (conv >> 6) & 0x3F;
             const sx = (conv >> 13) & 3;
             const sy = (conv >> 15) & 3;
             const pl = (conv >> 17) & 0x1F;
             const pt = (conv >> 22) & 0x1F;
+            const ox = cpusubtype >= 7 ? ((conv >>> 28) & 3) : 0;
+            const oy = cpusubtype >= 7 ? ((conv >>> 30) & 3) : 0;
             if (kw || kh) {
-                convConfig = { KW: kw, KH: kh, SX: sx, SY: sy, PL: pl, PT: pt };
+                convConfig = { KW: kw, KH: kh, SX: sx, SY: sy, PL: pl, PT: pt, OX: ox, OY: oy };
             }
         }
 
@@ -1553,11 +1854,30 @@ hwx.Parser = {
             l2.Src2Base = (state.values[l2Base + 9] & 0x1FFFF0);
             l2.ResBase = (state.values[l2Base + 19] & 0x1FFFF0);
             l2.SrcIdxBase = (state.values[l2Base + 14] & 0x1FFFF0);
+            if (cpusubtype >= 9) {
+                if (state.valid[l2Base + 1]) {
+                    const w = state.values[l2Base + 1];
+                    l2.Src1Cfg = {
+                        raw: w >>> 0,
+                        fifoMode: (w >>> 27) & 1,
+                        doubleRateMode: (cpusubtype === 11) ? ((w >>> 31) & 1) : 0
+                    };
+                }
+                if (state.valid[l2Base + 2]) {
+                    const w = state.values[l2Base + 2];
+                    l2.Src2Cfg = {
+                        raw: w >>> 0,
+                        fifoMode: (w >>> 27) & 1,
+                        doubleRateMode: (cpusubtype === 11) ? ((w >>> 31) & 1) : 0
+                    };
+                }
+            }
         } else {
-            const l2Base = 0x0140;
-            l2.Src1Base = state.values[l2Base + 3];
-            l2.Src2Base = state.values[l2Base + 8];
-            l2.ResBase = state.values[l2Base + 14];
+            const l2Base = cpusubtype === 6 ? 0x1040 : 0x0140;
+            const early = cpusubtype === 5 ? 1 : 0;
+            l2.Src1Base = state.values[l2Base + 3 - early] & 0x1FFFF0;
+            l2.Src2Base = state.values[l2Base + 8 - early] & 0x1FFFF0;
+            l2.ResBase = state.values[l2Base + 14 - early] & 0x1FFFF0;
         }
 
         const task_type_mapped_dict = {0: 0, 1: 2, 2: 6, 3: 5, 4: 7, 5: 4, 6: 3, 7: 0, 8: 1};
@@ -1576,8 +1896,8 @@ hwx.Parser = {
         let commonMacCfgValid = false;
 
         if (cpusubtype >= 7) {
-            commonMacCfgValid = state.valid[15] === 1;
-            const m = commonMacCfgValid ? state.values[15] : 0;
+            commonMacCfgValid = state.valid[commonBase + 15] === 1;
+            const m = commonMacCfgValid ? state.values[commonBase + 15] : 0;
             activeNE = (m >> 19) & 7;
             smallSrc = (m >> 2) & 3;
             taskTypeRaw = (m >> 4) & 0xF;
@@ -1587,21 +1907,86 @@ hwx.Parser = {
             outTrans = (m >> 28) & 1;
             fillLowerNE = (m >> 29) & 1;
         } else if (cpusubtype === 5 || cpusubtype === 6) {
-            commonMacCfgValid = state.valid[10] === 1;
-            const m = commonMacCfgValid ? state.values[10] : 0;
-            taskTypeRaw = m & 0xF;
-            activeNE = (m >> 4) & 7;
-            smallSrc = (m >> 7) & 1;
-            reluTypeCommon = (m >> 8) & 7;
+            commonMacCfgValid = state.valid[14] === 1;
+            const m = commonMacCfgValid ? state.values[14] : 0;
+            taskTypeRaw = (m >> 4) & (cpusubtype === 5 ? 0x7 : 0xF);
+            activeNE = (m >> 19) & 7;
+            smallSrc = (m >> 2) & 3;
+            outTrans = (m >> 28) & 1;
+            fillLowerNE = (m >> 29) & 1;
         }
         taskTypeMapped = task_type_mapped_dict[taskTypeRaw] !== undefined ? task_type_mapped_dict[taskTypeRaw] : 0;
         const isPEActive = commonMacCfgValid && taskTypeMapped !== 0;
 
         let pe = {};
-        const peBase = (cpusubtype >= 7) ? 0x1140 : 0x0240;
+        const peBase = (cpusubtype >= 6) ? 0x1140 : 0x0240;
         const pe_cfg = state.values[peBase + 0];
 
-        if (isPEActive) {
+        if (cpusubtype >= 9) {
+            const peH17H18OpNames = ["None", "Add", "Mul", "Min", "Max", "5?", "6?", "7?"];
+            const poolNames = ["None", "Avg", "Max", "Min"];
+            const condNames = ["None", "Less", "Greater", "NotEqual", "Equal", "LessEqual", "GreaterEqual", "Abs"];
+            const nlNames = ["None", "Inv", "Rsqrt", "Sqrt"];
+
+            const hasCfg = state.valid[peBase] === 1;
+            const hasBias = state.valid[peBase + 1] === 1;
+            const hasScale = state.valid[peBase + 2] === 1;
+            const hasPreScale = state.valid[peBase + 4] === 1;
+            const hasFinalScale = state.valid[peBase + 5] === 1;
+            const peActive = isPEActive || hasCfg || hasBias || hasScale || hasPreScale || hasFinalScale;
+
+            if (hasCfg) {
+                const pool = pe_cfg & 3;
+                const op = (pe_cfg >> 2) & 7;
+                const lut_en = (pe_cfg >> 5) & 1;
+                const cond = (pe_cfg >> 6) & 7;
+                const red_idx = (pe_cfg >> 9) & 3;
+                const red_keep = (pe_cfg >> 11) & 1;
+                const nl = (pe_cfg >> 12) & 7;
+                const ctow = (pe_cfg >> 15) & 1;
+                const src1Idx = (pe_cfg >> 16) & 0xF;
+                const src2Idx = (pe_cfg >> 20) & 0xF;
+                const maxIdx = (pe_cfg >> 24) & 0xFF;
+                pe.poolMode = poolNames[pool] || "None";
+                pe.opMode = peH17H18OpNames[op & 7] || "None";
+                pe.lutEn = lut_en ? "YES" : "NO";
+                pe.cond = condNames[cond] || "None";
+                pe.redIdx = red_idx;
+                pe.redKeep = red_keep ? "YES" : "NO";
+                pe.nlMode = nlNames[nl] || `Raw(${nl})`;
+                pe.ctow = ctow;
+                pe.src1Idx = src1Idx;
+                pe.src2Idx = src2Idx;
+                pe.maxIdx = maxIdx;
+                pe.src1 = src1Idx;
+                pe.src2 = src2Idx;
+            } else {
+                pe.poolMode = "None";
+                pe.opMode = "None";
+                pe.lutEn = "NO";
+                pe.cond = "None";
+                pe.redIdx = 0;
+                pe.redKeep = "NO";
+                pe.nlMode = "None";
+                pe.src1 = 0;
+                pe.src2 = 0;
+            }
+            if (cpusubtype === 9) {
+                if (state.valid[peBase + 6]) {
+                    const s1 = state.values[peBase + 6];
+                    pe.src1Cfg = { index: (s1 >> 12) & 0xF, relu: (s1 >> 1) & 1, transpose: (s1 >> 3) & 1 };
+                }
+                if (state.valid[peBase + 8]) {
+                    const s2 = state.values[peBase + 8];
+                    pe.src2Cfg = { index: (s2 >> 12) & 0xF, relu: (s2 >> 1) & 1, transpose: (s2 >> 3) & 1 };
+                }
+            }
+            if (hasBias) pe.bias = this.decodeAneFloatReg(state.values[peBase + 1]);
+            if (hasScale) pe.scale = this.decodeAneFloatReg(state.values[peBase + 2]);
+            if (hasPreScale) pe.preScale = this.decodeAneFloatReg(state.values[peBase + 4]);
+            if (hasFinalScale) pe.finalScale = this.decodeAneFloatReg(state.values[peBase + 5]);
+            pe.active = peActive;
+        } else if (isPEActive) {
             const pool = pe_cfg & 3;
             const op = (pe_cfg >> 2) & 7;
             const lut_en = (pe_cfg >> 5) & 1;
@@ -1615,7 +2000,7 @@ hwx.Parser = {
             const poolNames = ["None", "Avg", "Max", "Min"];
             const opNames = ["Add", "Mul", "Max", "Min", "SumSqr"];
             const condNames = ["None", "Less", "Greater", "NotEqual", "Equal", "LessEqual", "GreaterEqual", "Abs"];
-            const nlNames = ["None", "ReLU", "Clamp", "Abs"];
+            const nlNames = ["None", "Inv", "Rsqrt", "Sqrt"];
 
             const poolNameApplies = taskTypeMapped === 0 || taskTypeMapped === 2;
             const opNameApplies = taskTypeMapped >= 3 && taskTypeMapped <= 6;
@@ -1629,6 +2014,12 @@ hwx.Parser = {
             pe.src1 = src1;
             pe.src2 = src2;
             pe.active = true;
+            if (cpusubtype >= 6) {
+                if (state.valid[peBase + 1]) pe.bias = this.decodeAneFloatReg(state.values[peBase + 1]);
+                if (state.valid[peBase + 2]) pe.scale = this.decodeAneFloatReg(state.values[peBase + 2]);
+                if (state.valid[peBase + 4]) pe.preScale = this.decodeAneFloatReg(state.values[peBase + 4]);
+                if (state.valid[peBase + 5]) pe.finalScale = this.decodeAneFloatReg(state.values[peBase + 5]);
+            }
         } else {
             pe.poolMode = "None";
             pe.opMode = "None";
@@ -1640,15 +2031,22 @@ hwx.Parser = {
             pe.src1 = 0;
             pe.src2 = 0;
             pe.active = false;
+            if (cpusubtype >= 6) {
+                if (state.valid[peBase + 1]) { pe.bias = this.decodeAneFloatReg(state.values[peBase + 1]); pe.active = true; }
+                if (state.valid[peBase + 2]) { pe.scale = this.decodeAneFloatReg(state.values[peBase + 2]); pe.active = true; }
+                if (state.valid[peBase + 4]) { pe.preScale = this.decodeAneFloatReg(state.values[peBase + 4]); pe.active = true; }
+                if (state.valid[peBase + 5]) { pe.finalScale = this.decodeAneFloatReg(state.values[peBase + 5]); pe.active = true; }
+            }
         }
 
         let ne = {};
-        const neBase = (cpusubtype >= 7) ? 0x1240 : 0x0340;
+        const neBase = (cpusubtype >= 6) ? 0x1240 : 0x0340;
+        const neShift = (cpusubtype === 11) ? 1 : 0;
         const kernel_cfg = state.values[neBase + 0];
-        const ne_maccfg = state.values[neBase + 1];
+        const ne_maccfg = state.values[neBase + 1 + neShift];
 
-        let kfmt = 0, pen = 0, pbits = 0, sen = 0, reuse = 0, sbs = 0, asym = 0, detectZeros = 0;
-        if (cpusubtype >= 7) {
+        let kfmt = 0, pen = 0, pbits = 0, sen = 0, reuse = 0, sbs = 0, asym = 0, pbs = 0, detectZeros = 0;
+        if (cpusubtype >= 5) {
             kfmt = kernel_cfg & 3;
             pen = (kernel_cfg >> 2) & 1;
             pbits = (kernel_cfg >> 4) & 0xF;
@@ -1657,23 +2055,56 @@ hwx.Parser = {
             sbs = (kernel_cfg >> 21) & 7;
             asym = (kernel_cfg >> 24) & 1;
             if (cpusubtype >= 9) {
+                pbs = (kernel_cfg >> 25) & 7;
                 detectZeros = (kernel_cfg >> 28) & 1;
             }
         }
 
-        const kfmtNames = ["UINT8", "INT8", "FLOAT16", "E4M3", "INT4", "E2M1"];
-        ne.kfmt = kfmtNames[kfmt] !== undefined ? kfmtNames[kfmt] : "Unknown(" + kfmt + ")";
+        ne.kfmt = this.getKernelFmtName(kfmt);
         ne.pen = pen ? "YES" : "NO";
         ne.pbits = pbits;
         ne.sen = sen ? "YES" : "NO";
         ne.reuse = reuse ? "YES" : "NO";
         ne.sbs = sbs;
         ne.asym = asym ? "YES" : "NO";
+        ne.paletteBlockSize = pbs;
         ne.detectZeros = cpusubtype >= 9 ? (detectZeros ? "YES" : "NO") : "N/A";
+        if (cpusubtype === 11) {
+            const hasNeKc2 = state.valid[neBase + 1] === 1;
+            const hasKdmaKc2 = state.valid[0x1541] === 1;
+            if (hasNeKc2 || hasKdmaKc2) {
+                const w1 = hasNeKc2 ? state.values[neBase + 1] : state.values[0x1541];
+                ne.kernelCfg2 = {
+                    multiPaletteEn: w1 & 1,
+                    paletteGroupSizeLog2: (w1 >> 1) & 0x1F
+                };
+                if (hasKdmaKc2) {
+                    ne.kernelCfg2.sizeOneLutLog2 = (state.values[0x1541] >> 6) & 0xF;
+                }
+            }
+        }
+        if (cpusubtype >= 6 && state.valid[neBase + 5 + neShift]) {
+            const rcas = state.values[neBase + 5 + neShift];
+            ne.rcasConfig = {
+                raw: rcas >>> 0,
+                keyMask: rcas & 0xFF,
+                cmpBit: (rcas >> 8) & 7,
+                axis: (rcas >> 12) & 3,
+                senseBit: (rcas >> 16) & 0xF,
+                mode: (rcas >> 20) & 1
+            };
+        }
+        if (cpusubtype >= 6 && state.valid[neBase + 6 + neShift]) {
+            const rm = state.values[neBase + 6 + neShift];
+            ne.roundMode = {
+                srMode: rm & 3,
+                srIntBits: (rm >> 4) & 0x1F
+            };
+        }
 
         let opMode = 0, km = 0, biasEn = 0, passEn = 0, mvBiasEn = 0, binPoint = 0;
         let postEn = 0, nlMode = 0, maxPoolEn = 0, argSel = 0, doubleInt8 = 0;
-        if (cpusubtype >= 7) {
+        if (cpusubtype >= 5) {
             opMode = ne_maccfg & 7;
             km = (ne_maccfg >> 3) & 1;
             biasEn = (ne_maccfg >> 4) & 1;
@@ -1707,8 +2138,8 @@ hwx.Parser = {
         ne.smallSrc = smallSrc;
         ne.opMode = neOpNames[opMode] || `Unknown(${opMode})`;
         ne.biasEn = biasEn ? "YES" : "NO";
-        ne.activation = cpusubtype >= 7 ? nlMode : (neNlNames[nlMode] || `Unknown(${nlMode})`);
-        if (cpusubtype >= 7) {
+        ne.activation = cpusubtype >= 5 ? nlMode : (neNlNames[nlMode] || `Unknown(${nlMode})`);
+        if (cpusubtype >= 5) {
             ne.kernelMode = km ? "Unity" : "Kernel";
             ne.passEn = passEn ? "YES" : "NO";
             ne.mvBiasEn = mvBiasEn ? "YES" : "NO";
@@ -1730,24 +2161,84 @@ hwx.Parser = {
             taskInfo.fillLowerNE = fillLowerNE ? "YES" : "NO";
             taskInfo.traceEn = traceEn ? "YES" : "NO";
             taskInfo.wino1d = wino1d ? "YES" : "NO";
+            if (state.valid[commonBase + 16]) {
+                const neCfgWord = state.values[commonBase + 16];
+                taskInfo.neCfg = {
+                    ocgSize: neCfgWord & 7,
+                    fatTileEn: (neCfgWord >> 3) & 1
+                };
+                if (cpusubtype >= 10) {
+                    taskInfo.neCfg.halfWUMode = (neCfgWord >> 6) & 3;
+                } else {
+                    taskInfo.neCfg.wuStack = (neCfgWord >> 4) & 3;
+                }
+            }
         }
 
         let tileDma = {};
-        const tdmaSrcBase = (cpusubtype >= 7) ? 0x1340 : 0x0440;
-        const tdmaDstBase = (cpusubtype >= 7) ? 0x1440 : 0x0540;
-        tileDma.SrcBase = state.values[tdmaSrcBase + 4];
-        tileDma.DstBase = state.values[tdmaDstBase + 2];
+        const tdmaSrcBase = (cpusubtype >= 6) ? 0x1340 : 0x0440;
+        const tdmaDstBase = (cpusubtype >= 6) ? 0x1440 : 0x0540;
+        const shift = cpusubtype >= 10 ? 2 : 0;
+        tileDma.SrcBase = state.values[tdmaSrcBase + 4 + shift];
+        tileDma.SrcBaseHi = cpusubtype >= 6 ? state.values[tdmaSrcBase + 5 + shift] : 0;
+        tileDma.DstBase = state.values[tdmaDstBase + 2 + shift];
+        tileDma.DstBaseHi = cpusubtype >= 6 ? state.values[tdmaDstBase + 3 + shift] : 0;
+
+        const src1FmtWord = (cpusubtype === 5) ? (tdmaSrcBase + 20) : (tdmaSrcBase + 26 + shift);
+        const src2FmtWord = (cpusubtype === 5) ? (tdmaSrcBase + 21) : (tdmaSrcBase + 27 + shift);
+        const dstFmtWord = (cpusubtype === 5) ? (tdmaDstBase + 8) : (tdmaDstBase + 14 + shift);
+        if (state.valid[src1FmtWord]) {
+            tileDma.Src1Fmt = this.decodeTdmaFmt(state.values[src1FmtWord], cpusubtype, false);
+        }
+        if (state.valid[src2FmtWord]) {
+            tileDma.Src2Fmt = this.decodeTdmaFmt(state.values[src2FmtWord], cpusubtype, false);
+        }
+        if (state.valid[dstFmtWord]) {
+            tileDma.DstFmt = this.decodeTdmaFmt(state.values[dstFmtWord], cpusubtype, true);
+        }
+        if (cpusubtype === 11) {
+            if (state.valid[tdmaSrcBase]) {
+                tileDma.Src1DoubleRate = (state.values[tdmaSrcBase] >>> 31) & 1;
+            }
+            if (state.valid[tdmaSrcBase + 1]) {
+                tileDma.Src2DoubleRate = (state.values[tdmaSrcBase + 1] >>> 31) & 1;
+            }
+        }
+
+        let cacheDma = null;
+        if (cpusubtype >= 6 && state.valid[0x1640]) {
+            const ctrl = state.values[0x1640];
+            cacheDma = {
+                flush: ctrl & 1,
+                enable: (ctrl >> 1) & 1,
+                taskSync: (ctrl >> 2) & 3,
+                et: (ctrl >> 4) & 0x1F,
+                fl: (ctrl >> 9) & 1,
+                thresh: (ctrl >>> 16) & 0xFFFF
+            };
+            if (state.valid[0x1641]) {
+                const pre0 = state.values[0x1641];
+                cacheDma.bwLimit = pre0 & 0x3FF;
+                cacheDma.sieve2 = (pre0 >> 16) & 0xF;
+                cacheDma.ageOut = (pre0 >> 20) & 0xF;
+            }
+            if (state.valid[0x1642]) {
+                cacheDma.sieve1 = state.values[0x1642] & 0x3FFF;
+            }
+        }
 
         return {
             inputDim: { W: win, H: hin, C: cin, D: din },
             outputDim: { W: wout, H: hout, C: cout, D: dout },
             inFormat: inFmtName,
+            src2InFormat: src2InFmtName,
             outFormat: outFmtName,
             conv: convConfig,
             l2,
             ne,
             pe,
             tileDma,
+            cacheDma,
             taskInfo
         };
     },
@@ -1768,15 +2259,17 @@ hwx.Parser = {
     },
 
     getBlockName(addr, subtype) {
-        if (subtype >= 7) {
-            if (addr >= 0x0000 && addr < 0x0020) return "Common";
+        if (subtype >= 6) {
+            if (addr >= 0x0000 && addr < 0x0040) return "Common";
             if (addr >= 0x1040 && addr < 0x1140) return "L2 Cache";
+            if (addr === 0x1134) return "Planar Engine";
             if (addr >= 0x1140 && addr < 0x1240) return "Planar Engine";
             if (addr >= 0x1240 && addr < 0x1340) return "Neural Engine";
             if (addr >= 0x1340 && addr < 0x1440) return "TileDMA Src";
             if (addr >= 0x1440 && addr < 0x1540) return "TileDMA Dst";
             if (addr >= 0x1540 && addr < 0x1640) return "KernelDMA";
-        } else if (subtype === 5 || subtype === 6) {
+            if (addr >= 0x1640 && addr < 0x1740) return "CacheDMA";
+        } else if (subtype === 5) {
             if (addr >= 0x0000 && addr < 0x0140) return "Common";
             if (addr >= 0x0140 && addr < 0x0240) return "L2 Cache";
             if (addr >= 0x0240 && addr < 0x0340) return "Planar Engine";

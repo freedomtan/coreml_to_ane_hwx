@@ -1,10 +1,11 @@
 #!/usr/bin/env node
 // Regression check: hwx_dump_js/hwx_parser.js must match hwx_dump/hwx_parsing
+// (or hwx_parsing.py with --python / when the macOS binary is absent)
 // on task counts and InDim/OutDim values across all sample .hwx files, with
 // zero "Unknown Block" active registers, plus explicit H18 FP8 assertions.
 //
 // Usage:
-//   node hwx_dump/tools/check_parity_js.mjs [dir-or-file ...]
+//   node hwx_dump/tools/check_parity_js.mjs [--python] [dir-or-file ...]
 
 import fs from "node:fs";
 import path from "node:path";
@@ -17,10 +18,15 @@ const HWX_DUMP_DIR = path.dirname(__dirname);
 const REPO_ROOT = path.dirname(HWX_DUMP_DIR);
 
 const PARSER_M = path.join(HWX_DUMP_DIR, "hwx_parsing");
+const PARSER_PY = path.join(HWX_DUMP_DIR, "hwx_parsing.py");
+const rawArgs = process.argv.slice(2);
+const forcePython = rawArgs.includes("--python");
+const args = rawArgs.filter(a => a !== "--python");
+const usePython = forcePython || !fs.existsSync(PARSER_M);
 const PARSER_JS = path.join(REPO_ROOT, "hwx_dump_js", "hwx_parser.js");
 
-if (!fs.existsSync(PARSER_M)) {
-  console.error(`Missing Objective-C parser binary: ${PARSER_M}`);
+if (usePython && !fs.existsSync(PARSER_PY)) {
+  console.error(`Missing Python parser: ${PARSER_PY}`);
   process.exit(1);
 }
 
@@ -45,7 +51,6 @@ function collectHwxFiles(targets) {
   return out.sort();
 }
 
-const args = process.argv.slice(2);
 const files = collectHwxFiles(args.length > 0 ? args : [REPO_ROOT]);
 if (files.length === 0) {
   console.error("No .hwx files found.");
@@ -71,7 +76,9 @@ for (const f of files) {
     continue;
   }
 
-  const mOut = execFileSync(PARSER_M, [f], { encoding: "utf8", maxBuffer: 50 * 1024 * 1024 });
+  const mOut = usePython
+    ? execFileSync("python3", [PARSER_PY, f], { encoding: "utf8", maxBuffer: 50 * 1024 * 1024 })
+    : execFileSync(PARSER_M, [f], { encoding: "utf8", maxBuffer: 50 * 1024 * 1024 });
   const isH13 = res.header.cpusubtype < 5;
 
   // Count tasks from Objective-C parser output

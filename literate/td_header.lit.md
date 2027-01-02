@@ -119,13 +119,18 @@ log_events = h[4] & 0xFFFFFF
 exceptions = h[5] & 0xFFFFFF
 debug_log_events = h[6] & 0xFFFFFF
 dram_log_events = h[8] & 0xFFFFFF
+live_outs = h[9]
 if ctrl_flags is not None:
     tsr = ctrl_flags & 1
     tde = (ctrl_flags >> 1) & 1
+    prefetch_dma_en = (ctrl_flags >> 3) & 1
+    trace_en = (ctrl_flags >> 4) & 1
+    ldtid_rdtid_en = (ctrl_flags >> 5) & 1
+    publish = (ctrl_flags >> 6) & 1
     ene = (ctrl_flags >> 16) & 7
     dtid = (struct.unpack_from("<I", section_data, offset + 36)[0] & 0xFFFF) if (tde == 1 and offset + 40 <= total_len) else None
 else:
-    tsr = tde = ene = dtid = None
+    tsr = tde = prefetch_dma_en = trace_en = ldtid_rdtid_en = publish = ene = dtid = None
 ```
 
 ---
@@ -139,12 +144,17 @@ else:
 printf("        LogEvents: 0x%06x DebugLogEvents: 0x%06x DramLogEvents: 0x%06x Exceptions: 0x%06x\n",
        m4h->log_events, m4h->debug_log_events, m4h->dram_log_events, m4h->exceptions);
 if (subtype >= 7) {
+  printf("        TSR: %d TDE: %d", m4h->ctrl_flags.tsr, m4h->ctrl_flags.tde);
+  if (m4h->ctrl_flags.prefetch_dma_en) printf(" PrefetchDMA=1");
+  if (m4h->ctrl_flags.trace_en) printf(" TraceEn=1");
+  if (m4h->ctrl_flags.ldtid_rdtid_en) printf(" LdtidRdtid=1");
+  if (m4h->ctrl_flags.publish) printf(" Publish=1");
+  if (m4h->live_outs) printf(" LiveOuts=0x%08x", m4h->live_outs);
   if (m4h->ctrl_flags.tde && offset + 40 <= total_len) {
     uint32_t dtid = *(const uint32_t *)(ptr + offset + 36) & 0xFFFF;
-    printf("        TSR: %d TDE: %d DTID: 0x%04x\n", m4h->ctrl_flags.tsr, m4h->ctrl_flags.tde, dtid);
-  } else {
-    printf("        TSR: %d TDE: %d\n", m4h->ctrl_flags.tsr, m4h->ctrl_flags.tde);
+    printf(" DTID: 0x%04x", dtid);
   }
+  printf("\n");
 }
 ```
 
@@ -154,10 +164,14 @@ if (subtype >= 7) {
 ```python
 print(f"        LogEvents: 0x{log_events:06x} DebugLogEvents: 0x{debug_log_events:06x} DramLogEvents: 0x{dram_log_events:06x} Exceptions: 0x{exceptions:06x}")
 if subtype >= 7:
-    if dtid is not None:
-        print(f"        TSR: {tsr} TDE: {tde} DTID: 0x{dtid:04x}")
-    else:
-        print(f"        TSR: {tsr} TDE: {tde}")
+    hdr_extra = ""
+    if prefetch_dma_en: hdr_extra += " PrefetchDMA=1"
+    if trace_en: hdr_extra += " TraceEn=1"
+    if ldtid_rdtid_en: hdr_extra += " LdtidRdtid=1"
+    if publish: hdr_extra += " Publish=1"
+    if live_outs: hdr_extra += f" LiveOuts=0x{live_outs:08x}"
+    if dtid is not None: hdr_extra += f" DTID: 0x{dtid:04x}"
+    print(f"        TSR: {tsr} TDE: {tde}{hdr_extra}")
 ```
 
 ---

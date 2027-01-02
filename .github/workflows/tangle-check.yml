@@ -15,3 +15,22 @@ jobs:
           python-version: "3.x"
       - name: Verify tangled regions match their literate sources
         run: python3 literate/tangle.py check
+
+  parser-checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.x"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Check Python parser syntax
+        run: python3 -m py_compile hwx_dump/hwx_parsing.py
+      - name: Check JS parser and HTML inline script syntax
+        run: |
+          node --check hwx_dump_js/hwx_parser.js
+          node -e 'const fs=require("fs"); const html=fs.readFileSync("hwx_dump_js/index.html","utf8"); const m=html.match(/<script>([\s\S]*?)<\/script>/); if(!m) throw new Error("no inline script"); new Function(m[1]);'
+      - name: Run synthetic H16-H19 regression tests
+        run: python3 hwx_dump/tools/test_parsers_synthetic.py

@@ -291,11 +291,6 @@ uint32_t get_instruction_set_version(uint32_t subtype) {
   }
 }
 
-static float decode_f19(uint32_t val) {
-  uint32_t bits = (val & 0x7FFFF) << 13;
-  return *(float *)&bits;
-}
-
 static float fp16_to_fp32(uint16_t h) {
   uint32_t sign = (h & 0x8000) << 16;
   uint32_t exp = (h & 0x7C00) >> 10;
@@ -2715,7 +2710,7 @@ static void parse_instruction_stream_h13(const uint8_t *ptr, size_t total_len,
     if (td_words < num_words) {
       num_words = td_words;
     }
-  } else if (prev_next_size) {
+  } else if (prev_next_size + 1 >= sizeof(ane_header_h13_t) / 4) {
     // A chain's last task has no next_pointer to bound it. Its length in words is
     // the previous task's next_size + 1.
     uint32_t td_words = prev_next_size + 1 - sizeof(ane_header_h13_t) / 4;

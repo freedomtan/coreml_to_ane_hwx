@@ -2514,7 +2514,7 @@ def decode_ane_td(section_data, subtype, dump_reg_blocks, dump_json):
             limit_words = (next_pointer - offset - 40) // 4
             if limit_words < td_words:
                 td_words = limit_words
-        elif prev_next_size:
+        elif prev_next_size >= 9:
             # A chain's last task has no next_pointer to bound it. Its length in words is
             # the previous task's next_size + 1.
             td_words = min(td_words, prev_next_size + 1 - 10)

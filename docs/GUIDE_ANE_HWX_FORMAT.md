@@ -386,22 +386,22 @@ The ChannelCfg register encodes data types using 2-bit fields on H14-H17, wideni
   * `0x4` (4): E4M3 (fp8) - H18+ only (3-bit field; verified on H18 FP8 conv)
 <!-- LIT:END(ch_fmt_doc_table) -->
 
-**Important Behavior When `ChannelCfg` Is Omitted**: `ChannelCfg` is frequently absent from a task's instruction stream when it does not change from the previous task. On hardware, the register retains its carried value (or `0` if never written). Because the reference parsers (`hwx_parsing.m`/`.py`) start each task from a zeroed register file, their fallback differs by generation:
+**Important Behavior When `ChannelCfg` Is Omitted**: `ChannelCfg` is frequently absent from a task's instruction stream when it does not change from the previous task. On hardware, the register retains its carried value (or `0` if never written). Because the reference parsers (`hwx_parsing.m`/`.py`) start each task from a zeroed register file, both H14/H15 and H16+ substitute `float16` when `ChannelCfg` is unwritten:
 
 * **H14/H15 (`print_common_h14`)**: treats an unwritten `ChannelCfg` as `float16`, as on H16+: the compiler leaves the word unwritten for all-`fp16` H14/H15 tasks. (Earlier parser versions read raw `0` and printed `uint8`.)
 * **H16+ (`print_common_h16`)**: when `Common` word 0 is unwritten (`!state->valid[0]`), both parsers explicitly substitute `2` (`float16`) for `infmt`, `src2infmt`, and `outfmt`.
 
 ```c
 // Reference-parser behavior (per-task zeroed state).
-// The same applies to H14/H15 (word 2).
-if (arch >= H16 && !chcfg_valid) {
+// H14/H15 read Common word 2; H16+ read Common word 0.
+if (arch >= H14 && !chcfg_valid) {
     infmt = src2infmt = outfmt = 2;  // FLOAT16
 } else if (arch >= H18) {
     infmt     = chcfg & 0x7;         // 3-bit fields on H18+ (e.g., 4 = E4M3)
     src2infmt = (chcfg >> 3) & 0x7;
     outfmt    = (chcfg >> 6) & 0x7;
 } else {
-    infmt     = chcfg & 0x3;         // 0 if unwritten on H14/H15 -> prints uint8 (see above)
+    infmt     = chcfg & 0x3;
     src2infmt = (chcfg >> 2) & 0x3;  // H16/H17 only
     outfmt    = (chcfg >> 4) & 0x3;
 }
@@ -562,7 +562,7 @@ const char* ZinRCASLayer::OpCodeKindToString(uint32_t op_code) {
 
 ##### Bitfield Layout & Control Semantics
 `RcasConfig` configures the comparator grid stride and swap direction for each bitonic sorting stage (matching `ane_ne_h16_t.rcas_cfg` in `ane_hwx_regs.h`):
-* **key_mask** (`bits [7:0]`): An 8-bit set: ANECompiler sets bit *i* for each index *i* (0–7) in the RCAS layer's key set. Compiled sorts use `0x03`; the extra descending passes of `topk` use `0x01`, and all-zero words.
+* **key_mask** (`bits [7:0]`): An 8-bit set: ANECompiler sets bit *i* for each index *i* (0–7) in the RCAS layer's key set. Compiled sorts use `0x03`; the extra descending passes of `topk` use `0x01` (or all-zero words).
 * **cmp_bit** (`bits [10:8]`, 3 bits): Comparison stride bit ($2^{\text{cmp\_bit}}$ distance between compared SIMD lane pairs in the bitonic network).
 * **sense_axis** (`bits [13:12]`, 2 bits): Dimension along which comparison occurs: `0` = H, `1` = D, `2` = C, `3` = N (`SetRcasSenseAxis`, which rejects W; compiled width sorts use `2`).
 * **sense_bit** (`bits [19:16]`, 4 bits): Bitonic stage selector; it climbs with the input size (`0`–`3` for sorts of up to 64 elements, up to `6` for `topk` over 1024). The sort direction is **not** in `RcasConfig`: it is `NE.MacCfg` bit 19 (`max_pool_en` for pooling), `1` = ascending, `0` = descending. Descending `topk` adds passes with the bit clear. Descending `argsort` does not: ANECompiler negates the input with a Planar Engine task (scale `-1.0`, `0xbf800000`, at PE word 2) that replaces the second task's Neural Engine bypass, then runs the same sort passes as ascending.

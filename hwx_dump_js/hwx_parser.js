@@ -42,6 +42,14 @@ function getChFmtName(fmt) {
 }
 // LIT:END(get_ch_fmt_name)
 
+// Map NE.KernelCfg format field value to name (mirrors hwx_parsing.m's get_kernel_fmt_name)
+function getKernelFmtName(kfmt) {
+  // LIT:BEGIN(kfmt_names_js)
+  const kfmtNames = ["UINT8", "INT8", "FLOAT16", "E4M3", "INT4", "E2M1"];
+  // LIT:END(kfmt_names_js)
+  return kfmtNames[kfmt] !== undefined ? kfmtNames[kfmt] : "Unknown(" + kfmt + ")";
+}
+
 // Convert FP16 uint16 to standard FP32 float (from binary representation)
 function fp16ToFloat32(h) {
   const s = (h & 0x8000) >> 15;
@@ -420,7 +428,7 @@ function parseH13Task(view, taskOffset, taskSizeWords) {
         opMode: mcfg & 0xF,
         biasEn: yesNo((mcfg >> 5) & 1),
         activation: (mcfg >> 16) & 3,
-        kfmt: getChFmtName(kcfg & 3),
+        kfmt: getKernelFmtName(kcfg & 3),
         pen: yesNo((kcfg >> 2) & 1),
         sen: yesNo((kcfg >> 8) & 1),
         reuse: yesNo((kcfg >> 10) & 1),
@@ -552,9 +560,9 @@ function parseStateRegisters(state, cpusubtype) {
     const l2Base = cpusubtype === 6 ? 0x1040 : 0x0140;
     // H14 has one source config word, so its bases come one word earlier.
     const early = cpusubtype === 5 ? 1 : 0;
-    l2.Src1Base = state.values[l2Base + 3 - early];
-    l2.Src2Base = state.values[l2Base + 8 - early];
-    l2.ResBase = state.values[l2Base + 14 - early];
+    l2.Src1Base = state.values[l2Base + 3 - early] & 0x1FFFF0;
+    l2.Src2Base = state.values[l2Base + 8 - early] & 0x1FFFF0;
+    l2.ResBase = state.values[l2Base + 14 - early] & 0x1FFFF0;
   }
 
   // 3b. Common.MacCfg (word offset 15 on H16+, word offset 14 on H14/H15).
@@ -703,10 +711,7 @@ function parseStateRegisters(state, cpusubtype) {
   // currently unreachable since kfmt is masked to 2 bits above (matching
   // ane_hwx_regs.h's kernel_fmt:2 field on all real H16-H19 captures), but
   // kept here for parity with .m/.py and forward-compat with a wider field.
-  // LIT:BEGIN(kfmt_names_js)
-  const kfmtNames = ["UINT8", "INT8", "FLOAT16", "E4M3", "INT4", "E2M1"];
-  // LIT:END(kfmt_names_js)
-  ne.kfmt = kfmtNames[kfmt] !== undefined ? kfmtNames[kfmt] : "Unknown(" + kfmt + ")";
+  ne.kfmt = getKernelFmtName(kfmt);
   ne.pen = pen ? "YES" : "NO";
   ne.pbits = pbits;
   ne.sen = sen ? "YES" : "NO";

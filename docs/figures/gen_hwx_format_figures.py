@@ -800,11 +800,11 @@ def gen_h16_control_registers():
         ],
     )
 
-    # 4. NE.MacCfg (0x4904, H16–H18 layout)
+    # 4. NE.MacCfg (0x4904 on H16–H18; 0x4908 on H19)
     reg_section(
         5.42,
-        "NE.MacCfg (H16–H18)",
-        "NE + 1 / 0x4904 (H19 differs)",
+        "NE.MacCfg (H16–H19)",
+        "NE + 1 / 0x4904 (H19: +2 / 0x4908)",
         GREEN,
         [
             {"hi": 26, "lo": 26, "label": "double_int8_en", "sub": "(req for U8)", "fc": RED_LIGHT, "ec": RED,
@@ -843,8 +843,8 @@ def gen_h16_control_registers():
              "pos": "above", "tier": 0, "x_shift": -0.35, "fs": 6.4},
             {"hi": 16, "lo": 16, "label": "src1", "sub": "(0:Pri 1:Tex)", "fc": PURPLE_LIGHT, "ec": PURPLE,
              "pos": "below", "tier": 0, "x_shift": -0.1, "fs": 6.4},
-            {"hi": 13, "lo": 12, "label": "nl", "sub": "(never seen ≠ 0)", "fc": GRAY_BOX, "ec": "#6B7280",
-             "pos": "above", "tier": 0, "x_shift": 0.15, "ls": "--", "fs": 6.3},
+            {"hi": 13, "lo": 12, "label": "nl", "sub": "(red post-op)", "fc": TEAL_LIGHT, "ec": TEAL,
+             "pos": "above", "tier": 0, "x_shift": -0.1, "ha": "right", "fs": 6.3},
             {"hi": 11, "lo": 11, "label": "red_keep", "fc": TEAL_LIGHT, "ec": TEAL,
              "pos": "above", "tier": 1, "x_shift": 0.25, "ha": "center", "fs": 6.1},
             {"hi": 10, "lo": 9, "label": "red_idx", "fc": TEAL_LIGHT, "ec": TEAL,
@@ -874,7 +874,7 @@ def gen_h16_control_registers():
             {"hi": 19, "lo": 16, "label": "src1_idx", "fc": BLUE_LIGHT, "ec": BLUE, "fs": 6.3},
             {"hi": 15, "lo": 15, "label": "c_to_w", "fc": AMBER_LIGHT, "ec": AMBER,
              "pos": "above", "tier": 0, "x_shift": -0.25, "fs": 6.3},
-            {"hi": 14, "lo": 12, "label": "nl", "fc": GRAY_BOX, "ec": "#6B7280", "ls": "--", "fs": 6.4},
+            {"hi": 14, "lo": 12, "label": "nl", "fc": TEAL_LIGHT, "ec": TEAL, "fs": 6.4},
             {"hi": 11, "lo": 11, "label": "red_keep", "fc": TEAL_LIGHT, "ec": TEAL,
              "pos": "above", "tier": 0, "x_shift": 0.0, "ha": "center", "fs": 6.1},
             {"hi": 10, "lo": 9, "label": "red_idx", "fc": TEAL_LIGHT, "ec": TEAL,
@@ -895,7 +895,7 @@ def gen_h16_control_registers():
     # Bottom clarification box (2 wrapped lines)
     rbox(ax, 7.8, 0.44, 14.9, 0.68,
          "Commonly confused pairs:   • Common.MacCfg (0x003C, task-level control) ≠ NE.MacCfg (0x4904, MAC/ALU control).   • PE_Config H16 ≠ H17–H19 (both layout and op table differ).\n"
-         "• Conv ReLU / Clamp lives in NE.MacCfg.nl_mode_ne (0x4904), and fused EW+ReLU lives in Common.MacCfg.task_type — PE.PE_Config.nl has never been observed non-zero in real .hwx captures.",
+         "• Conv ReLU / Clamp lives in NE.MacCfg.nl_mode_ne (0x4904; H19: 0x4908), and fused EW+ReLU lives in Common.MacCfg.task_type — PE.PE_Config.nl is a reduction post-process (1=Inv, 2=Rsqrt, 3=Sqrt).",
          fc=ORANGE_LIGHT, ec=ORANGE, lw=1.25, fs=6.9, tc=ORANGE_TEXT, r=0.07, linespacing=1.42)
 
     save_fig(fig, "hwx_h16_control_registers")

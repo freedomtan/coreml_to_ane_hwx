@@ -688,10 +688,10 @@ function parseStateRegisters(state, cpusubtype) {
   let ne = {};
   const neBase = (cpusubtype >= 6) ? 0x1240 : 0x0340;
   const kernel_cfg = state.values[neBase + 0];
-  // H19 inserts one NE register at word 1.
+  // H19 inserts KernelCfg2 (multi-palette config) at NE word 1 (0x4904).
   const ne_maccfg = state.values[neBase + (cpusubtype === 11 ? 2 : 1)];
 
-  let kfmt = 0, pen = 0, pbits = 0, sen = 0, reuse = 0, sbs = 0, asym = 0, detectZeros = 0;
+  let kfmt = 0, pen = 0, pbits = 0, sen = 0, reuse = 0, sbs = 0, asym = 0, pbs = 0, detectZeros = 0;
   if (cpusubtype >= 5) {
     kfmt = kernel_cfg & 3;
     pen = (kernel_cfg >> 2) & 1;
@@ -700,9 +700,10 @@ function parseStateRegisters(state, cpusubtype) {
     reuse = (kernel_cfg >> 10) & 1;
     sbs = (kernel_cfg >> 21) & 7;
     asym = (kernel_cfg >> 24) & 1;
-    // DetectZeros (bit 28) is a real hardware feature starting at H17
-    // (cpusubtype 9); on H16 the bit is unassigned padding.
+    // PaletteBlockSize (bits 27:25) and DetectZeros (bit 28) are real starting
+    // at H17 (cpusubtype 9); on H16 those bits are unassigned padding.
     if (cpusubtype >= 9) {
+      pbs = (kernel_cfg >> 25) & 7;
       detectZeros = (kernel_cfg >> 28) & 1;
     }
   }
@@ -718,7 +719,15 @@ function parseStateRegisters(state, cpusubtype) {
   ne.reuse = reuse ? "YES" : "NO";
   ne.sbs = sbs;
   ne.asym = asym ? "YES" : "NO";
+  ne.paletteBlockSize = pbs;
   ne.detectZeros = cpusubtype >= 9 ? (detectZeros ? "YES" : "NO") : "N/A";
+  if (cpusubtype === 11) {
+    const w1 = state.values[neBase + 1];
+    ne.kernelCfg2 = {
+      multiPaletteEn: w1 & 1,
+      paletteGroupSizeLog2: (w1 >> 1) & 0x1F
+    };
+  }
 
   // NE.MacCfg -- bit layout confirmed identical across H16/H17/H18/H19 in
   // hwx_parsing.py's print_ne_h16 (all three instr_ver branches agree);

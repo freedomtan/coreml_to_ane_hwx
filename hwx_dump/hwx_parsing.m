@@ -1229,7 +1229,7 @@ void print_ne_h16(const hwx_state_t *state) {
   printf("        --- Neural Engine (0x4900) ---\n");
 
   uint32_t kfmt = 0, pen = 0, pbits = 0, sen = 0, reuse = 0, sbs_w = 0,
-           asym = 0, detect_zeros = 0;
+           asym = 0, pbs = 0, detect_zeros = 0;
   uint32_t op = 0, km = 0;
   uint32_t bias_en = 0, pass_en = 0, mv_bias_en = 0, bin_point = 0, post_en = 0;
   uint32_t nl_mode_ne = 0, max_pool_en = 0, arg_sel = 0, double_int8_en = 0;
@@ -1246,6 +1246,7 @@ void print_ne_h16(const hwx_state_t *state) {
     reuse = ne.kernel_cfg.group_kernel_reuse;
     sbs_w = ne.kernel_cfg.sparse_block_size;
     asym = ne.kernel_cfg.asym_quant_en;
+    pbs = ne.kernel_cfg.palette_block_size;
     detect_zeros = ne.kernel_cfg.detect_zeros;
     op = ne.mac_cfg.op_mode;
     km = ne.mac_cfg.kernel_mode;
@@ -1275,6 +1276,7 @@ void print_ne_h16(const hwx_state_t *state) {
     reuse = ne.kernel_cfg.group_kernel_reuse;
     sbs_w = ne.kernel_cfg.sparse_block_size;
     asym = ne.kernel_cfg.asym_quant_en;
+    pbs = ne.kernel_cfg.palette_block_size;
     detect_zeros = ne.kernel_cfg.detect_zeros;
     op = ne.mac_cfg.op_mode;
     km = ne.mac_cfg.kernel_mode;
@@ -1330,6 +1332,8 @@ void print_ne_h16(const hwx_state_t *state) {
            get_kernel_fmt_name(kfmt), pen, pbits, sen, reuse);
     printf(" SBS=%d Asym=%d", sbs_w, asym);
     if (state->instr_ver >= 19) {
+      if (pbs != 0)
+        printf(" PalBlkSz=%u", pbs);
       printf(" DetectZeros=%d\n", detect_zeros);
     } else {
       printf("\n");
@@ -2340,6 +2344,20 @@ void print_kerneldmasrc_h18(const hwx_state_t *state) {
         {0, 0, 56}, {57, 56, 2}, {63, 60, 2}, {69, 64, 2}, {75, 68, 2});
 }
 
+// H19 inserts KernelCfg2 at word 1 (0x5504), shifting AlignedCoeffSize and
+// Prefetch to words 2 and 3 (0x5508, 0x550C).
+static void print_kerneldmasrc_h19(const hwx_state_t *state) {
+  printf("        --- KernelDMASrc (0x5500) [H19] ---\n");
+  REMAP(H16_KERNELDMA_START, H16_KERNELDMA_START, 128, print_kerneldmasrc_h17,
+        {0, 0, 1}, {2, 1, 2}, {4, 4, 52}, {57, 56, 2}, {63, 60, 2},
+        {69, 64, 2}, {75, 68, 2});
+  if (state->valid[(H16_KERNELDMA_START + 0x04) / 4]) {
+    uint32_t kc2 = state->values[(H16_KERNELDMA_START + 0x04) / 4];
+    printf("        KernelCfg2: MultiPal=%u PalGroupLog2=%u SizeOneLutLog2=%u\n",
+           kc2 & 1, (kc2 >> 1) & 0x1F, (kc2 >> 6) & 0xF);
+  }
+}
+
 static void print_l2_h14(const hwx_state_t *state) {
   // H14 has one config word for both sources.
   uint32_t cfg = H14_L2_START / 4 + 1;
@@ -2421,9 +2439,14 @@ static void print_without_words(const hwx_state_t *state, uint32_t base,
   free(view);
 }
 
-// H19 inserts one NE register at word 1.
+// H19 inserts KernelCfg2 (multi-palette config) at NE word 1 (0x4904).
 static void print_ne_h19(const hwx_state_t *state) {
   print_without_words(state, H16_NE_START / 4, 64, 1, 1, print_ne_h16);
+  if (state->valid[(H16_NE_START + 0x4) / 4]) {
+    uint32_t kc2 = state->values[(H16_NE_START + 0x4) / 4];
+    printf("        KernelCfg2: MultiPal=%u PalGroupLog2=%u\n", kc2 & 1,
+           (kc2 >> 1) & 0x1F);
+  }
 }
 
 // H18 and H19 add TileDMA registers (DataSetId at source words 4-5 and dest
@@ -2488,7 +2511,7 @@ static const arch_printers_t h19_printers = {
   .print_ne = print_ne_h19,
   .print_tiledmasrc = print_tiledmasrc_h18,
   .print_tiledmadst = print_tiledmadst_h18,
-  .print_kerneldmasrc = print_kerneldmasrc_h18,
+  .print_kerneldmasrc = print_kerneldmasrc_h19,
   .print_cachedma = print_cachedma_h16,
 };
 

@@ -850,7 +850,7 @@ typedef struct {
     uint32_t pad1_1 : 10;             // [20:11]
     uint32_t sparse_block_size : 3;   // [23:21]
     uint32_t asym_quant_en : 1;       // [24]
-    uint32_t pad2a : 3;                // [27:25]
+    uint32_t palette_block_size : 3;  // [27:25] (log2, SetPaletteBlockSize)
     uint32_t detect_zeros : 1;        // [28]
     uint32_t pad2b : 3;                // [31:29]
   } kernel_cfg;
@@ -909,7 +909,7 @@ typedef struct {
     uint32_t pad1_1 : 10;              // [20:11]
     uint32_t sparse_block_size : 3;    // [23:21]
     uint32_t asym_quant_en : 1;        // [24]
-    uint32_t pad2a : 3;                // [27:25]
+    uint32_t palette_block_size : 3;   // [27:25] (log2, SetPaletteBlockSize)
     uint32_t detect_zeros : 1;         // [28]
     uint32_t pad2b : 3;                // [31:29]
   } kernel_cfg;
@@ -956,7 +956,7 @@ typedef struct {
 } __attribute__((packed)) ane_ne_h18_t;
 
 // [0x4900] Neural Engine (NE) Block (H19)
-// H19 is the H18 layout with one register inserted at word 1.
+// H19 inserts kernel_cfg2 (multi-palette config) at word 1 (0x4904).
 typedef struct {
   struct {
     uint32_t kernel_fmt : 2;           // [1:0]
@@ -969,11 +969,15 @@ typedef struct {
     uint32_t pad1_1 : 10;              // [20:11]
     uint32_t sparse_block_size : 3;    // [23:21]
     uint32_t asym_quant_en : 1;        // [24]
-    uint32_t pad2a : 3;                // [27:25]
+    uint32_t palette_block_size : 3;   // [27:25] (log2, SetPaletteBlockSize)
     uint32_t detect_zeros : 1;         // [28]
     uint32_t pad2b : 3;                // [31:29]
   } kernel_cfg;
-  uint32_t res_word1;  // inserted on H19; not seen written
+  struct {
+    uint32_t multi_palette_en : 1;    // [0] SetMultiPaletteEnable
+    uint32_t palette_group_size : 5;  // [5:1] log2, SetPaletteGroupSize
+    uint32_t pad0 : 26;               // [31:6]
+  } kernel_cfg2;  // [0x4904] inserted on H19 (hw.ne_config.ane_ne_config.kernel_cfg2)
   struct {
     uint32_t op_mode : 3;         // [2:0]
     uint32_t kernel_mode : 1;     // [3]

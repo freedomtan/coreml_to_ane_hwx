@@ -485,7 +485,7 @@ Common convolution patterns:
 #### 4. Neural Engine (NE) (H14 Base `0x0D00`, H15/H16+ Base `0x4900`)
 * **H13 (5 registers)**: `KernelCfg`, `MacCfg`, `MatrixVectorBias`, `AccBias`, `PostScale`
 * **H14/H15 (12 registers, same layout as H16; RCAS starts at H15)**: `KernelCfg`, `MacCfg`, `MatrixVectorBias`, `NEBias`, `PostScale`, `RcasConfig` (H15+ only), `RoundModeCfg`, `SRSeed[0]` through `SRSeed[3]`, `QuantZeroPoint`
-* **H16–H18 (12 registers); H19 (13 registers, inserting 1 word at offset 1 before `MacCfg`)**: `KernelCfg`, `MacCfg`, `MatrixVectorBias`, `NEBias`, `PostScale`, `RcasConfig`, `RoundModeCfg`, `SRSeed[0]` through `SRSeed[3]`, `QuantZeroPoint`
+* **H16–H18 (12 registers); H19 (13 registers, inserting `KernelCfg2` at offset 1 before `MacCfg`)**: `KernelCfg`, `KernelCfg2` (H19 only), `MacCfg`, `MatrixVectorBias`, `NEBias`, `PostScale`, `RcasConfig`, `RoundModeCfg`, `SRSeed[0]` through `SRSeed[3]`, `QuantZeroPoint`
 
 #### 5-8. TileDMA Source, TileDMA Destination, KernelDMA Source, CacheDMA
 These four blocks' H16+ register names aren't enumerated here as plain name lists like the blocks above — they're larger (21-81 registers each) and every field each parser actually decodes is already given a full bit-level breakdown in §6.4-§6.7 below (word numbers, bit ranges, and value tables), which is more useful than a bare name list. See §6.4 (TileDMA Source), §6.5 (TileDMA Destination), §6.6 (KernelDMA Source), and §6.7 (CacheDMA).
@@ -522,13 +522,14 @@ Controls the layout, datatype, and density of model weights. This section descri
 * **reuse** (`bit [10]`): Core weight buffer reuse. If `1`, the engine reuses the weights already stored in the local buffer from the previous layer, avoiding a slow DRAM reload.
 * **sbs_w** (`bits [23:21]`): Sparse block size selector for weights.
 * **asym** (`bit [24]`, H16+ only — `STUB` on H15 and earlier): Asymmetric Quantization Enable. If `1`, weights use a non-zero zero-point (vs. symmetric quantization).
+* **palette_block_size** (`bits [27:25]`, H17+ only): Log2 palette block size (`SetPaletteBlockSize`; mirrored to KernelDMASrc `MasterCfg` bits `[13:11]`).
 * **detect_zeros** (`bit [28]`, H17+ only): If `1`, the engine skips MAC cycles for zero-valued weights at runtime. Unassigned padding on H16.
 
 #### B. MacCfg Register (NE Block + 1 on H16–H18, + 2 on H19)
 Determines what mathematical operation the core execution units perform.
 
 > [!IMPORTANT]
-> **H19 NE register offsets.** Compiled H19 (`cpusubtype 11`) files insert one register at NE word 1: `KernelCfg` stays at word 0, **`MacCfg` is word 2** (byte `0x4908`), `PostScale` word 5 and **`RcasConfig` word 6** (byte `0x4918`). The values use the H16 bit layout (an RCAS task reads `MacCfg = 0x183c0d`, `RcasConfig = 0x12003` on both). The parsers skip the inserted word before applying the H16 NE printer. The bit layout below applies to H16–H19.
+> **H19 NE register offsets.** Compiled H19 (`cpusubtype 11`) files insert **`KernelCfg2`** (multi-palette config: `[0]` `multi_palette_en`, `[5:1]` `palette_group_size` log2) at NE word 1 (`0x4904`): `KernelCfg` stays at word 0, **`MacCfg` is word 2** (byte `0x4908`), `PostScale` word 5 and **`RcasConfig` word 6** (byte `0x4918`). The values use the H16 bit layout (an RCAS task reads `MacCfg = 0x183c0d`, `RcasConfig = 0x12003` on both). The parsers skip `KernelCfg2` before applying the H16 NE printer and decode `KernelCfg2` separately. The bit layout below applies to H16–H19.
 * **op** (`bits [2:0]`): Core Operation
   * `0`: Conv
   * `1`: EWSqr (ElementWise Square)
@@ -864,11 +865,15 @@ Streams compressed/sparse weight coefficients, bias, post-scale, palette, and no
 * **group_kernel_reuse** (`bit [4]`): Reuse the previous layer's weight group across this one.
 * **kernel_sparse_fmt** (`bit [5]`): Weights are stored in the sparse (zero-pruned) format.
 * **master_enable** (`bit [6]`): Master enable for the whole KernelDMA block.
+* **palette_block_size** (`bits [13:11]`, H17+ only): Log2 palette block size (`SetPaletteBlockSize`; mirrors NE `KernelCfg` bits `[27:25]`).
 
-#### AlignedCoeffSize (Word 1, `0x5504`)
+#### AlignedCoeffSize (Word 1, `0x5504`; Word 2, `0x5508` on H19)
 Raw 32-bit value (coefficient buffer size, alignment-padded); printed as-is, not bit-decomposed by either parser.
 
-#### Prefetch (Word 2, `0x5508`)
+> [!NOTE]
+> **H19 `KernelCfg2` insertion.** On H19 (ISA v24), word 1 (`0x5504`) is **`KernelCfg2`** (`[0]` `multi_palette_en`, `[5:1]` `palette_group_size` log2, `[9:6]` `size_one_lut` log2 via `SetMultiPaletteSizeOneLut`), shifting `AlignedCoeffSize` to word 2 (`0x5508`) and `Prefetch` to word 3 (`0x550C`). `KernelBaseLo` (`0x5510`) onward are unaffected.
+
+#### Prefetch (Word 2, `0x5508`; Word 3, `0x550C` on H19)
 * **early_term_en** (`bit [0]`): Allow early termination of a prefetch (`H16` prints this as `Early`).
 * **prefetch_rate** (`bits [31:16]`): Prefetch throttling rate (`H16` prints this as `Rate`). H17/H18 print this word raw instead of decoding it.
 

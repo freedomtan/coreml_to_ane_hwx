@@ -3,7 +3,7 @@
 Verified against `ZinAneTd<24u>` setters in `ANECompiler.framework` and live
 M6 (`cpusubtype 11`, `main-h18g`) `binary_0.hwx` task streams:
 
-- **KernelDMA (`0x5500`–`0x5650`)**: `0x5510`/`0x5514` are `KernelBaseLo`/`KernelBaseHi`
+- **KernelDMA (`0x5500`–`0x5650`)**: H19 inserts `KernelCfg2` at `0x5504`, shifting `AlignedCoeffSize` to `0x5508` and `Prefetch` to `0x550C`; `0x5510`/`0x5514` remain `KernelBaseLo`/`KernelBaseHi`
   (`SetAlignedKernelPaletteLut` / IFP `__MKERN` segment offset).
 - **TileDMASrc (`0x4D00`–`0x4DC4`)**: compared to H16, H18g/H19 uses a contiguous
   `Src1*` / `Src2*` layout at words 4–17 (`0x4D10`–`0x4D44`) and shifts words 28–49
@@ -199,9 +199,9 @@ h19_tdma_src_names = [
 ```c
 static const char *h19_kdma_names[85] = {
     "MasterCfg",
+    "KernelCfg2",
     "AlignedCoeffSize",
     "Prefetch",
-    "Res_0",
     "KernelBaseLo",
     "KernelBaseHi",
     "KernelGroupStride",
@@ -290,7 +290,7 @@ static const char *h19_kdma_names[85] = {
 <!-- tangle: hwx_dump/hwx_parsing.py#h19_kdma_names -->
 ```python
 h19_kdma_names = [
-    "MasterCfg", "AlignedCoeffSize", "Prefetch", "Res_0",
+    "MasterCfg", "KernelCfg2", "AlignedCoeffSize", "Prefetch",
     "KernelBaseLo", "KernelBaseHi", "KernelGroupStride", "KernelOCGStride",
     "CoeffDMAConfig[0]", "CoeffDMAConfig[1]", "CoeffDMAConfig[2]", "CoeffDMAConfig[3]",
     "CoeffDMAConfig[4]", "CoeffDMAConfig[5]", "CoeffDMAConfig[6]", "CoeffDMAConfig[7]",

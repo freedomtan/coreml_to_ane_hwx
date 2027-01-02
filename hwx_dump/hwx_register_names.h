@@ -689,10 +689,10 @@ static const char *h18_kdma_names[83] = {
 
 // NE block - H19 (14 registers)
 static const char *h19_ne_names[14] = {
-    "KernelCfg", "MacCfg",     "MatrixVectorBias", "NEBias",
-    "PostScale", "RcasConfig", "RoundModeCfg",     "SRSeed[0]",
-    "SRSeed[1]", "SRSeed[2]",  "SRSeed[3]",        "QuantZeroPoint",
-    "NE_Res12",  "NETraceCfg"};
+    "KernelCfg", "KernelCfg2", "MacCfg",       "MatrixVectorBias",
+    "NEBias",    "PostScale",  "RcasConfig",   "RoundModeCfg",
+    "SRSeed[0]", "SRSeed[1]",  "SRSeed[2]",    "SRSeed[3]",
+    "QuantZeroPoint",          "NETraceCfg"};
 
 // TileDMA Source - H19 (87 registers)
 // LIT:BEGIN(h19_tdma_src_names)
@@ -809,9 +809,9 @@ static const char *h19_tdma_dst_names[29] = {
 // LIT:BEGIN(h19_kdma_names)
 static const char *h19_kdma_names[85] = {
     "MasterCfg",
+    "KernelCfg2",
     "AlignedCoeffSize",
     "Prefetch",
-    "Res_0",
     "KernelBaseLo",
     "KernelBaseHi",
     "KernelGroupStride",

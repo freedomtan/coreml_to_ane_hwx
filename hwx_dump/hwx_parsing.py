@@ -420,10 +420,10 @@ h18_kdma_names = [
 ]
 
 h19_ne_names = [
-    "KernelCfg", "MacCfg", "MatrixVectorBias", "NEBias",
-    "PostScale", "RcasConfig", "RoundModeCfg", "SRSeed[0]",
-    "SRSeed[1]", "SRSeed[2]", "SRSeed[3]", "QuantZeroPoint",
-    "NE_Res12", "NETraceCfg",
+    "KernelCfg", "KernelCfg2", "MacCfg", "MatrixVectorBias",
+    "NEBias", "PostScale", "RcasConfig", "RoundModeCfg",
+    "SRSeed[0]", "SRSeed[1]", "SRSeed[2]", "SRSeed[3]",
+    "QuantZeroPoint", "NETraceCfg",
 ]
 # LIT:BEGIN(h19_tdma_src_names)
 h19_tdma_src_names = [
@@ -463,7 +463,7 @@ h19_tdma_dst_names = [
 ]
 # LIT:BEGIN(h19_kdma_names)
 h19_kdma_names = [
-    "MasterCfg", "AlignedCoeffSize", "Prefetch", "Res_0",
+    "MasterCfg", "KernelCfg2", "AlignedCoeffSize", "Prefetch",
     "KernelBaseLo", "KernelBaseHi", "KernelGroupStride", "KernelOCGStride",
     "CoeffDMAConfig[0]", "CoeffDMAConfig[1]", "CoeffDMAConfig[2]", "CoeffDMAConfig[3]",
     "CoeffDMAConfig[4]", "CoeffDMAConfig[5]", "CoeffDMAConfig[6]", "CoeffDMAConfig[7]",
@@ -1438,7 +1438,7 @@ def print_ne_h16(state):
     print("        --- Neural Engine (0x4900) ---")
     base = H16_NE_START // 4
     
-    kfmt, pen, pbits, sen, reuse, sbs_w, asym, detect_zeros = 0, 0, 0, 0, 0, 0, 0, 0
+    kfmt, pen, pbits, sen, reuse, sbs_w, asym, pbs, detect_zeros = 0, 0, 0, 0, 0, 0, 0, 0, 0
     op, km, ssrc = 0, 0, 0
     bias_en, pass_en, mv_bias_en, bin_point, post_en = 0, 0, 0, 0, 0
     nl_mode_ne, max_pool_en, arg_sel, double_int8_en = 0, 0, 0, 0
@@ -1454,6 +1454,7 @@ def print_ne_h16(state):
         reuse = (kernel_cfg >> 10) & 1
         sbs_w = (kernel_cfg >> 21) & 7
         asym = (kernel_cfg >> 24) & 1
+        pbs = (kernel_cfg >> 25) & 7
         detect_zeros = (kernel_cfg >> 28) & 1
         mac_cfg = state.values[base + 1]
         op = mac_cfg & 7
@@ -1485,6 +1486,7 @@ def print_ne_h16(state):
         reuse = (kernel_cfg >> 10) & 1
         sbs_w = (kernel_cfg >> 21) & 7
         asym = (kernel_cfg >> 24) & 1
+        pbs = (kernel_cfg >> 25) & 7
         detect_zeros = (kernel_cfg >> 28) & 1
         mac_cfg = state.values[base + 1]
         op = mac_cfg & 7
@@ -1543,6 +1545,8 @@ def print_ne_h16(state):
         sys.stdout.write(f"        KernelCfg: Fmt={get_kernel_fmt_name(kfmt)} Pal={pen}({pbits}bit) SparseEn={sen} Reuse={reuse}")
         sys.stdout.write(f" SBS={sbs_w} Asym={asym}")
         if state.instr_ver >= 19:
+            if pbs != 0:
+                sys.stdout.write(f" PalBlkSz={pbs}")
             print(f" DetectZeros={detect_zeros}")
         else:
             print("")
@@ -2041,8 +2045,11 @@ def print_kerneldmasrc_h16(state):
     if state.subtype == 9:
         print_kerneldmasrc_h17(state)
         return
-    elif state.subtype in (10, 11):
+    elif state.subtype == 10:
         print_kerneldmasrc_h18(state)
+        return
+    elif state.subtype == 11:
+        print_kerneldmasrc_h19(state)
         return
         
     base = H16_KERNELDMA_START // 4
@@ -2173,6 +2180,24 @@ def print_kerneldmasrc_h18(state):
     print_remapped(state, H16_KERNELDMA_START, H16_KERNELDMA_START, 128,
                    [(0, 0, 56), (57, 56, 2), (63, 60, 2), (69, 64, 2), (75, 68, 2)],
                    print_kerneldmasrc_h17)
+
+def print_kerneldmasrc_h19(state):
+    # H19 inserts KernelCfg2 at word 1 (0x5504), shifting AlignedCoeffSize and
+    # Prefetch to words 2 and 3 (0x5508, 0x550C).
+    print("        --- KernelDMASrc (0x5500) [H19] ---")
+    print_remapped(state, H16_KERNELDMA_START, H16_KERNELDMA_START, 128,
+                   [(0, 0, 1), (2, 1, 2), (4, 4, 52), (57, 56, 2), (63, 60, 2), (69, 64, 2), (75, 68, 2)],
+                   print_kerneldmasrc_h17)
+    if state.valid[(H16_KERNELDMA_START + 0x04) // 4]:
+        kc2 = state.values[(H16_KERNELDMA_START + 0x04) // 4]
+        print(f"        KernelCfg2: MultiPal={kc2 & 1} PalGroupLog2={(kc2 >> 1) & 0x1F} SizeOneLutLog2={(kc2 >> 6) & 0xF}")
+
+def print_ne_h19(state):
+    # H19 inserts KernelCfg2 (multi-palette config) at NE word 1 (0x4904).
+    print_without_words(state, H16_NE_START // 4, 64, 1, 1, print_ne_h16)
+    if state.valid[(H16_NE_START + 0x4) // 4]:
+        kc2 = state.values[(H16_NE_START + 0x4) // 4]
+        print(f"        KernelCfg2: MultiPal={kc2 & 1} PalGroupLog2={(kc2 >> 1) & 0x1F}")
 
 def print_cachedma_h16(state):
     base = H16_CACHEDMA_START // 4
@@ -2366,8 +2391,8 @@ def report_hwx_state(state, dump_reg_blocks):
             dump_hw_blocks(state, blocks, lambda addr: get_reg_name(addr, state.subtype))
     elif state.instr_ver > 11:
         print_common_h16(state)
-        if state.subtype == 11:  # H19 inserts one NE register at word 1
-            print_without_words(state, H16_NE_START // 4, 64, 1, 1, print_ne_h16)
+        if state.subtype == 11:  # H19 inserts KernelCfg2 at NE word 1
+            print_ne_h19(state)
         else:
             print_ne_h16(state)
         print_pe_index_h16(state)

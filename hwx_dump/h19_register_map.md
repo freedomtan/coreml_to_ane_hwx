@@ -127,8 +127,8 @@ Exhaustive row-by-row mapping for H19 (A20 Pro) (Instruction Set Version 24, CPU
 
 | HW Addr | Offset (`this`) | Register Name | Bit-Field Mapping / Description |
 | :--- | :--- | :--- | :--- |
-| **0x4900** | `+0x4fc` | **KernelCfg** | **Fmt**: 0-1, **PalettizedEn**: 2, **PalBits**: 4-7, **SparseEn**: 8, **Reuse**: 10, **SparseBinary**: 15, **Align**: 16, **BlockSize**: 21-23, **AsymQuantEn**: 24, **DetectZeros**: 28. |
-| **0x4904** | `+0x500` | **NE_Res1** | Inserted on H19 (not seen written); shifts `MacCfg` and subsequent NE registers by +4 bytes vs. H18 (`ane_ne_h19_t::res_word1`). |
+| **0x4900** | `+0x4fc` | **KernelCfg** | **Fmt**: 0-1, **PalettizedEn**: 2, **PalBits**: 4-7, **SparseEn**: 8, **Reuse**: 10, **SparseBinary**: 15, **Align**: 16, **BlockSize**: 21-23, **AsymQuantEn**: 24, **PaletteBlockSize**: 25-27, **DetectZeros**: 28. |
+| **0x4904** | `+0x500` | **KernelCfg2** | **MultiPaletteEn**: 0, **PaletteGroupSize**: 1-5 (log2; `SetMultiPaletteEnable` / `SetPaletteGroupSize`); shifts `MacCfg` and subsequent NE registers by +4 bytes vs. H18. |
 | **0x4908** | `+0x504` | **MacCfg** | **OpMode**: 0-2 (0:Conv, 1:EWSqr, 2:EWMul, 3:Pool, 4:Bypass, 5:RCAS), **KMode**: 3, **BiasEn**: 4, **PassEn**: 5, **MVBiasEn**: 6, **BinPoint**: 8-13, **PostEn**: 14, **NLMode**: 16-17, **MaxPoolEn**: 19, **ArgSel**: 20-23, **DoubleInt8En**: 26. |
 | **0x490C** | `+0x508` | **MatrixVectorBias** |  |
 | **0x4910** | `+0x50c` | **NEBias** | 0-31. |
@@ -283,10 +283,10 @@ Exhaustive row-by-row mapping for H19 (A20 Pro) (Instruction Set Version 24, CPU
 
 | HW Addr | Offset (`this`) | Register Name | Bit-Field Mapping / Description |
 | :--- | :--- | :--- | :--- |
-| **0x5500** | `+0x03c` | **MasterCfg** |  |
-| **0x5504** | `+0x040` | **AlignedCoeffSize** |  |
-| **0x5508** | `+0x044` | **Prefetch** |  |
-| **0x550C** | `+0x048` | **Res_0** |  |
+| **0x5500** | `+0x03c` | **MasterCfg** | **PaletteBlockSize**: 11-13 (log2, H17+). |
+| **0x5504** | `+0x040` | **KernelCfg2** | **MultiPaletteEn**: 0, **PaletteGroupSize**: 1-5 (log2), **SizeOneLut**: 6-9 (log2; `SetMultiPaletteSizeOneLut`). |
+| **0x5508** | `+0x044` | **AlignedCoeffSize** | `SetAlignedCoeffSizePerCh` |
+| **0x550C** | `+0x048` | **Prefetch** | `SetKernelDmaSrcConfigPrefetch` |
 | **0x5510** | `+0x04c` | **KernelBaseLo** |  |
 | **0x5514** | `+0x050` | **KernelBaseHi** |  |
 | **0x5518** | `+0x054` | **KernelGroupStride** |  |

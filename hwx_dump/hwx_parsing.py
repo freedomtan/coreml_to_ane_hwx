@@ -420,10 +420,10 @@ h18_kdma_names = [
 ]
 
 h19_ne_names = [
-    "KernelCfg", "MacCfg", "MatrixVectorBias", "NEBias",
-    "PostScale", "RcasConfig", "RoundModeCfg", "SRSeed[0]",
-    "SRSeed[1]", "SRSeed[2]", "SRSeed[3]", "QuantZeroPoint",
-    "NE_Res12", "NETraceCfg",
+    "KernelCfg", "KernelCfg2", "MacCfg", "MatrixVectorBias",
+    "NEBias", "PostScale", "RcasConfig", "RoundModeCfg",
+    "SRSeed[0]", "SRSeed[1]", "SRSeed[2]", "SRSeed[3]",
+    "QuantZeroPoint", "NETraceCfg",
 ]
 # LIT:BEGIN(h19_tdma_src_names)
 h19_tdma_src_names = [
@@ -463,7 +463,7 @@ h19_tdma_dst_names = [
 ]
 # LIT:BEGIN(h19_kdma_names)
 h19_kdma_names = [
-    "MasterCfg", "AlignedCoeffSize", "Prefetch", "Res_0",
+    "MasterCfg", "KernelCfg2", "AlignedCoeffSize", "Prefetch",
     "KernelBaseLo", "KernelBaseHi", "KernelGroupStride", "KernelOCGStride",
     "CoeffDMAConfig[0]", "CoeffDMAConfig[1]", "CoeffDMAConfig[2]", "CoeffDMAConfig[3]",
     "CoeffDMAConfig[4]", "CoeffDMAConfig[5]", "CoeffDMAConfig[6]", "CoeffDMAConfig[7]",
@@ -690,6 +690,8 @@ def get_hw_tensor_format_mode_name(mode):
 
 # LIT:BEGIN(get_hw_tensor_format_name_v17)
 def get_hw_tensor_format_name_v17(mode, mem_fmt, trunc, shift):
+    if mem_fmt == 4:
+        return "E4M3"
     if mode == 3 and mem_fmt == 3 and shift == 1:
         return "FLOAT32"
     if mode == 1 and mem_fmt == 2 and trunc == 3:
@@ -1438,7 +1440,7 @@ def print_ne_h16(state):
     print("        --- Neural Engine (0x4900) ---")
     base = H16_NE_START // 4
     
-    kfmt, pen, pbits, sen, reuse, sbs_w, asym, detect_zeros = 0, 0, 0, 0, 0, 0, 0, 0
+    kfmt, pen, pbits, sen, reuse, sbs_w, asym, pbs, detect_zeros = 0, 0, 0, 0, 0, 0, 0, 0, 0
     op, km, ssrc = 0, 0, 0
     bias_en, pass_en, mv_bias_en, bin_point, post_en = 0, 0, 0, 0, 0
     nl_mode_ne, max_pool_en, arg_sel, double_int8_en = 0, 0, 0, 0
@@ -1454,6 +1456,7 @@ def print_ne_h16(state):
         reuse = (kernel_cfg >> 10) & 1
         sbs_w = (kernel_cfg >> 21) & 7
         asym = (kernel_cfg >> 24) & 1
+        pbs = (kernel_cfg >> 25) & 7
         detect_zeros = (kernel_cfg >> 28) & 1
         mac_cfg = state.values[base + 1]
         op = mac_cfg & 7
@@ -1471,8 +1474,8 @@ def print_ne_h16(state):
         nebias = state.values[base + 3]
         ps = state.values[base + 4]
         rcas = state.values[base + 5]
-        rmode = state.values[base + 6] & 0xF
-        rbits = (state.values[base + 6] >> 4) & 0xF
+        rmode = state.values[base + 6] & 3
+        rbits = (state.values[base + 6] >> 4) & 0x1F
         seeds = [state.values[base + 7 + idx] for idx in range(4)]
         qzp = state.values[base + 11]
         
@@ -1485,6 +1488,7 @@ def print_ne_h16(state):
         reuse = (kernel_cfg >> 10) & 1
         sbs_w = (kernel_cfg >> 21) & 7
         asym = (kernel_cfg >> 24) & 1
+        pbs = (kernel_cfg >> 25) & 7
         detect_zeros = (kernel_cfg >> 28) & 1
         mac_cfg = state.values[base + 1]
         op = mac_cfg & 7
@@ -1502,8 +1506,8 @@ def print_ne_h16(state):
         nebias = state.values[base + 3]
         ps = state.values[base + 4]
         rcas = state.values[base + 5]
-        rmode = state.values[base + 6] & 0xF
-        rbits = (state.values[base + 6] >> 4) & 0xF
+        rmode = state.values[base + 6] & 3
+        rbits = (state.values[base + 6] >> 4) & 0x1F
         seeds = [state.values[base + 7 + idx] for idx in range(4)]
         qzp = state.values[base + 11]
 
@@ -1543,6 +1547,8 @@ def print_ne_h16(state):
         sys.stdout.write(f"        KernelCfg: Fmt={get_kernel_fmt_name(kfmt)} Pal={pen}({pbits}bit) SparseEn={sen} Reuse={reuse}")
         sys.stdout.write(f" SBS={sbs_w} Asym={asym}")
         if state.instr_ver >= 19:
+            if pbs != 0:
+                sys.stdout.write(f" PalBlkSz={pbs}")
             print(f" DetectZeros={detect_zeros}")
         else:
             print("")
@@ -1847,11 +1853,11 @@ def decode_tdma_fmt(w, subtype, is_dst):
     if subtype in (10, 11):
         interleave, mem_fmt = (w >> 4) & 0xF, (w >> 8) & 7
         trunc, shift, cmp_vec = (w >> 12) & 3, (w >> 15) & 1, (w >> 20) & 0xF
-        zero_pad = ((w >> 28) & 1, (w >> 29) & 1, (w >> 30) & 3)
+        zero_pad = ((w >> 29) & 1, (w >> 28) & 1, (w >> 30) & 1, (w >> 31) & 1)
     else:
         trunc, shift = (w >> 4) & 7, (w >> 8) & (7 if is_dst else 0xF)
         mem_fmt, interleave, cmp_vec = (w >> 12) & 3, (w >> 24) & 0xF, (w >> 28) & 0xF
-        zero_pad = ((w >> 20) & 1, (w >> 21) & 1, 0)
+        zero_pad = ((w >> 21) & 1, (w >> 20) & 1, 0, 0)
     return mode, mem_fmt, trunc, shift, offset_ch, interleave, cmp_vec, zero_pad
 
 def print_tiledmasrc_h16(state):
@@ -2009,12 +2015,13 @@ def print_tiledmadst_h16(state):
     if state.valid[base + 14]: # DstFmt (word 14)
         mode, mem_fmt, trunc, shift, offset_ch, interleave, cmp_vec, zero_pad = decode_tdma_fmt(
             state.values[base + 14], state.subtype, True)
-        zero_pad_first, zero_pad_last, zero_pad_extra = zero_pad
+        zero_pad_first, zero_pad_last, zero_pad_left, zero_pad_right = zero_pad
         fmt_str = get_hw_tensor_format_name_v17(mode, mem_fmt, trunc, shift)
         print(f"        DstFmt: Mode={mode} MemFmt={mem_fmt} Trunc={trunc} Shift={shift} -> {fmt_str}")
-        print(f"                OffCh={offset_ch} ZeroPad (F={zero_pad_first}, L={zero_pad_last}) Intrlv={interleave} CmpVec={cmp_vec}")
-        if zero_pad_extra:
-            print(f"                ZeroPad bits[31:30]={zero_pad_extra}")
+        if state.subtype in (10, 11):
+            print(f"                OffCh={offset_ch} ZeroPad (F={zero_pad_first}, L={zero_pad_last}, Left={zero_pad_left}, Right={zero_pad_right}) Intrlv={interleave} CmpVec={cmp_vec}")
+        else:
+            print(f"                OffCh={offset_ch} ZeroPad (F={zero_pad_first}, L={zero_pad_last}) Intrlv={interleave} CmpVec={cmp_vec}")
         
     if state.valid[base + 16]: # DstComp (word 16)
         cval = state.values[base + 16]
@@ -2041,8 +2048,11 @@ def print_kerneldmasrc_h16(state):
     if state.subtype == 9:
         print_kerneldmasrc_h17(state)
         return
-    elif state.subtype in (10, 11):
+    elif state.subtype == 10:
         print_kerneldmasrc_h18(state)
+        return
+    elif state.subtype == 11:
+        print_kerneldmasrc_h19(state)
         return
         
     base = H16_KERNELDMA_START // 4
@@ -2173,6 +2183,24 @@ def print_kerneldmasrc_h18(state):
     print_remapped(state, H16_KERNELDMA_START, H16_KERNELDMA_START, 128,
                    [(0, 0, 56), (57, 56, 2), (63, 60, 2), (69, 64, 2), (75, 68, 2)],
                    print_kerneldmasrc_h17)
+
+def print_kerneldmasrc_h19(state):
+    # H19 inserts KernelCfg2 at word 1 (0x5504), shifting AlignedCoeffSize and
+    # Prefetch to words 2 and 3 (0x5508, 0x550C).
+    print("        --- KernelDMASrc (0x5500) [H19] ---")
+    print_remapped(state, H16_KERNELDMA_START, H16_KERNELDMA_START, 128,
+                   [(0, 0, 1), (2, 1, 2), (4, 4, 52), (57, 56, 2), (63, 60, 2), (69, 64, 2), (75, 68, 2)],
+                   print_kerneldmasrc_h17)
+    if state.valid[(H16_KERNELDMA_START + 0x04) // 4]:
+        kc2 = state.values[(H16_KERNELDMA_START + 0x04) // 4]
+        print(f"        KernelCfg2: MultiPal={kc2 & 1} PalGroupLog2={(kc2 >> 1) & 0x1F} SizeOneLutLog2={(kc2 >> 6) & 0xF}")
+
+def print_ne_h19(state):
+    # H19 inserts KernelCfg2 (multi-palette config) at NE word 1 (0x4904).
+    print_without_words(state, H16_NE_START // 4, 64, 1, 1, print_ne_h16)
+    if state.valid[(H16_NE_START + 0x4) // 4]:
+        kc2 = state.values[(H16_NE_START + 0x4) // 4]
+        print(f"        KernelCfg2: MultiPal={kc2 & 1} PalGroupLog2={(kc2 >> 1) & 0x1F}")
 
 def print_cachedma_h16(state):
     base = H16_CACHEDMA_START // 4
@@ -2366,8 +2394,8 @@ def report_hwx_state(state, dump_reg_blocks):
             dump_hw_blocks(state, blocks, lambda addr: get_reg_name(addr, state.subtype))
     elif state.instr_ver > 11:
         print_common_h16(state)
-        if state.subtype == 11:  # H19 inserts one NE register at word 1
-            print_without_words(state, H16_NE_START // 4, 64, 1, 1, print_ne_h16)
+        if state.subtype == 11:  # H19 inserts KernelCfg2 at NE word 1
+            print_ne_h19(state)
         else:
             print_ne_h16(state)
         print_pe_index_h16(state)
@@ -2577,7 +2605,7 @@ def decode_ane_td_m4(section_data, subtype, dump_reg_blocks, dump_json):
     # Header size: 32 bytes (0x20) on H14/H15, 36 bytes (0x24) on H16+
     # Fields: tid(2B), task_size_n_flags(2B), exe_cycles(2B), pad1(2B),
     # log_events(4B), exceptions(4B), debug_log_events(4B), debug_exceptions(4B),
-    # dram_log_events(4B), unknown_flags(4B)[, ctrl_flags(4B) on H16+]
+    # dram_log_events(4B), live_outs(4B)[, ctrl_flags(4B) on H16+]
     hdr_size = 32 if subtype in (5, 6) else 36
     while offset + hdr_size <= total_len:
         # LIT:BEGIN(td_header_h16_unpack)
@@ -2599,8 +2627,9 @@ def decode_ane_td_m4(section_data, subtype, dump_reg_blocks, dump_json):
             tsr = ctrl_flags & 1
             tde = (ctrl_flags >> 1) & 1
             ene = (ctrl_flags >> 16) & 7
+            dtid = (struct.unpack_from("<I", section_data, offset + 36)[0] & 0xFFFF) if (tde == 1 and offset + 40 <= total_len) else None
         else:
-            tsr = tde = ene = None
+            tsr = tde = ene = dtid = None
         # LIT:END(td_header_h16_unpack)
         
         if task_size == 0:
@@ -2640,7 +2669,10 @@ def decode_ane_td_m4(section_data, subtype, dump_reg_blocks, dump_json):
             # LIT:BEGIN(td_header_h16_print)
             print(f"        LogEvents: 0x{log_events:06x} DebugLogEvents: 0x{debug_log_events:06x} DramLogEvents: 0x{dram_log_events:06x} Exceptions: 0x{exceptions:06x}")
             if subtype >= 7:
-                print(f"        TSR: {tsr} TDE: {tde}")
+                if dtid is not None:
+                    print(f"        TSR: {tsr} TDE: {tde} DTID: 0x{dtid:04x}")
+                else:
+                    print(f"        TSR: {tsr} TDE: {tde}")
             # LIT:END(td_header_h16_print)
             task_idx += 1
         else:
@@ -2651,7 +2683,7 @@ def decode_ane_td_m4(section_data, subtype, dump_reg_blocks, dump_json):
         words = struct.unpack_from(f"<{task_size}I", section_data, offset)
         num_words = task_size
         
-        i = 8 if subtype in (5, 6) else 9
+        i = 8 if subtype in (5, 6) else (10 if tde else 9)
         while i < num_words:
             header = words[i]
             i += 1

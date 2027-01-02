@@ -85,7 +85,7 @@ The primitive `ZinRCASLayer` is encapsulated into a physical `ZinNERCASLayer`. T
 Inside each generated HWX task descriptor, RCAS execution is commanded by the Neural Engine configuration block:
 
 > [!NOTE]
-> On **H19 (ISA v24)**, an extra reserved word inserted at NE word 1 (`0x4904`, `ane_ne_h19_t::res_word1`) shifts `MacCfg` to `0x4908` and `RcasConfig` to `0x4918` while preserving the same bitfield layout (see [`hwx_dump/h19_register_map.md`](../hwx_dump/h19_register_map.md)).
+> On **H19 (ISA v24)**, `KernelCfg2` (multi-palette config) inserted at NE word 1 (`0x4904`, `ane_ne_h19_t::kernel_cfg2`) shifts `MacCfg` to `0x4908` and `RcasConfig` to `0x4918` while preserving the same bitfield layout (see [`hwx_dump/h19_register_map.md`](../hwx_dump/h19_register_map.md)).
 
 ### Neural Engine MAC Control (`0x4904`)
 * **`OpMode` (bits [2:0]):** Set to `5` (`RCAS`).

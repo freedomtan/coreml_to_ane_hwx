@@ -95,8 +95,8 @@ H15 uses a **hybrid approach**, mixing `ZinAneTd<8u>` and `ZinAneTd<11u>` method
 | **0x0C** | **Exceptions** | Exceptions[0:23] | Exception mask (Header[3]) |
 | **0x10** | **DebugLogEvents** | DebugLogEvents[0:23] | Debug event log mask (Header[4]) |
 | **0x14** | **DebugExceptions** | DebugExceptions[0:23] | Debug exception mask (Header[5]) |
-| **0x18** | **DramLogEvents** | DramLogEvents[0:23] | DRAM event ring buffer mask (Header[6]; previously misidentified as `LiveOuts`) |
-| **0x1C** | **Control/Flags** | Flags[0:31] | Hardware control flags (Header[7]) |
+| **0x18** | **LiveOuts** | LiveOuts[0:31] | `mir_info.live_outs` (`TdField 50`, Header[6]; no `DramLogEvents` on H14/H15) |
+| **0x1C** | **Control Flags** | TSR[0], TDE[1], PrefetchDMAEn[3], ENE[18:16] | Task control flags (Header[7]) |
 
 **Note:** H14/H15 headers are 32 bytes / 8 words (`Header[0..7]`); word 8 (`0x20`) is the first instruction stream word, not `DTID`. (H15's observed total task descriptor is 7 words larger than H14, 0x3C vs 0x35, reflecting differences outside the header.)
 

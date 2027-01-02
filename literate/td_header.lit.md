@@ -6,7 +6,7 @@ This document unifies the definition and decoding of the **H16+ Task Descriptor 
 
 Every task descriptor in an ANE Mach-O `.hwx` binary begins with a fixed header parsed by the hardware sequencer and `AppleH16ANEInterface.kext` / `AppleH17ANE.kext`.
 
-On H16+ (Apple M4, A18 Pro, and newer architectures), the header occupies **36 bytes (9 32-bit words)**; on H14/H15, it occupies **32 bytes (8 words, stopping before `ctrl_flags`)**:
+On H16+ (Apple M4, A18 Pro, and newer architectures), the header occupies **36 bytes (9 32-bit words)** when `ctrl_flags.tde == 0`, or **40 bytes (10 words)** when `ctrl_flags.tde == 1` (carrying an optional 16-bit `dtid` at `Header[9]`). On H14/H15, it occupies **32 bytes (8 words, stopping before `ctrl_flags`)**:
 
 1. **`Header[0]` (0x000)**: `tid` (16b), `task_size` (11b), `pad0` (5b)
 2. **`Header[1]` (0x004)**: `exe_cycles` (16b), `pad1` (16b)
@@ -14,11 +14,12 @@ On H16+ (Apple M4, A18 Pro, and newer architectures), the header occupies **36 b
 4. **`Header[3]` (0x00c)**: `exceptions` (24b) — hardware exceptions reporting mask
 5. **`Header[4]` (0x010)**: `debug_log_events` (24b) — debug event logging mask (`|= 0x7E` stamped by `_ANEMachoPatcher`)
 6. **`Header[5]` (0x014)**: `debug_exceptions` (24b) — debug exceptions reporting mask
-7. **`Header[6]` (0x018)**: `dram_log_events` (24b) — dynamic DRAM event ring buffer flush mask (previously misidentified as `live_outs`)
-8. **`Header[7]` (0x01c)**: `unknown_flags` (32b) — reserved hardware control flags
-9. **`Header[8]` (0x020)**: `ctrl_flags` (32b, H16+ only) — execution control (`tsr:1`, `tde:1`, `ene:3` at bits 16-18)
+7. **`Header[6]` (0x018)**: `dram_log_events` (24b, H16+ only) — dynamic DRAM event ring buffer flush mask (on H14/H15, which omit `dram_log_events`, word 6 holds `live_outs`)
+8. **`Header[7]` (0x01c)**: `live_outs` (32b, H16+ only) — `mir_info.live_outs` written via `TdField 50` (on H14/H15, word 7 holds `ctrl_flags`)
+9. **`Header[8]` (0x020)**: `ctrl_flags` (32b, H16+ only) — execution control (`tsr:1`, `tde:1` Task Dependency Enable, `prefetch_dma_en:1` at bit 3, `trace_en:1` at bit 4 on H17+, `ldtid_rdtid_en:1` at bit 5 on H19, `publish:1` at bit 6 on H19, `ene:3` at bits 16-18)
+10. **`Header[9]` (0x024, optional on H16+ when `tde == 1`)**: `dtid` (16-bit `[15:0]`, Dependent Task ID; upper 16 bits are zero across all 130,944 `TDE=1` tasks in an M6 H18g `.hwx` binary). When `tde == 0`, the header is 36 bytes (9 words) and the instruction stream starts at word 9; when `tde == 1`, the header is 40 bytes (10 words) and the instruction stream starts at word 10 (`0x028`).
 
-Earlier revisions listed a 40-byte header with a `dtid` field at `Header[9]` (`0x024`). Verified against 70 real `.hwx` files, word 9 (`0x024`) on H16+ and word 8 (`0x020`) on H14/H15 are the **first word of the instruction stream**, not header fields.
+Earlier revisions unconditionally listed a 40-byte header with `dtid` at `Header[9]` (`0x024`), which dropped the first instruction word on standalone models where `tde == 0`. Verified against both 70 standalone `.hwx` files (`tde == 0`, stream at word 9) and an M6 H18g `.hwx` binary (`130,944` `tde == 1` tasks out of `1,734,204`, all with `dtid` at word 9 and stream at word 10), `Header[9]` is **conditionally present iff `ctrl_flags.tde == 1`**.
 
 Full disassembly derivations from `ANECompiler` and `/usr/libexec/aned` are detailed in `docs/INVESTIGATION_TD_HEADER_EVENT_LOGGING.md`.
 
@@ -44,17 +45,20 @@ typedef struct __attribute__((packed)) {
   uint32_t pad5 : 8;
   uint32_t dram_log_events : 24;   // 0x018 (Header[6] 0-23, hw.td_header6.dram_log_events)
   uint32_t pad_lo : 8;
-  uint32_t unknown_flags;  // 0x01c (Header[7])
+  uint32_t live_outs;  // 0x01c (Header[7], mir_info.live_outs via TdField 50)
   struct {
-    uint32_t tsr : 1;      // 0x020 bit 0
-    uint32_t tde : 1;      // 0x020 bit 1
-    uint32_t pad : 1;      // 0x020 bit 2
-    uint32_t unknown : 1;  // 0x020 bit 3
-    uint32_t pad0 : 12;    // 0x020 bits 4-15
-    uint32_t ene : 3;      // 0x020 bits 16-18
-    uint32_t pad1 : 13;    // 0x020 bits 19-31
+    uint32_t tsr : 1;              // 0x020 bit 0
+    uint32_t tde : 1;              // 0x020 bit 1: Task Dependency Enable (if 1, Header[9] @ 0x024 is dtid)
+    uint32_t pad : 1;              // 0x020 bit 2
+    uint32_t prefetch_dma_en : 1;  // 0x020 bit 3 (H15+: CacheDMA prefetch enable)
+    uint32_t trace_en : 1;         // 0x020 bit 4 (H17+: SetTdHeaderPerfTraceEn)
+    uint32_t ldtid_rdtid_en : 1;   // 0x020 bit 5 (H19: SetLdtid / SetRdtidOnHeader)
+    uint32_t publish : 1;          // 0x020 bit 6 (H19: SetPublishBit)
+    uint32_t pad0 : 9;             // 0x020 bits 7-15
+    uint32_t ene : 3;              // 0x020 bits 16-18
+    uint32_t pad1 : 13;            // 0x020 bits 19-31
   } ctrl_flags;            // 0x020 (Header[8], H16+ only; H14/H15 ends at 0x01c / 32 B)
-} ane_header_h16_t;        // 36 bytes (0x24); word 9 (0x024) is the first instruction word
+} ane_header_h16_t;        // 36 bytes (0x24) when tde==0 (stream at word 9); +4-byte Header[9] dtid when tde==1 (40 B, stream at word 10)
 ```
 
 ---
@@ -79,17 +83,20 @@ typedef struct __attribute__((packed)) {
     uint32_t pad5 : 8;
     uint32_t dram_log_events : 24;   // DRAM event ring buffer mask (0x018 Header[6])
     uint32_t pad_lo : 8;
-    uint32_t unknown_flags;   // Reserved hardware flags (0x01c Header[7])
+    uint32_t live_outs;       // mir_info.live_outs via TdField 50 (0x01c Header[7])
     struct {
-        uint32_t tsr : 1;      // Task Status Register Enable (0x020 bit 0)
-        uint32_t tde : 1;      // Task Debug Enable (0x020 bit 1)
-        uint32_t pad : 1;      // 0x020 bit 2
-        uint32_t unknown : 1;  // 0x020 bit 3
-        uint32_t pad0 : 12;    // 0x020 bits 4-15
-        uint32_t ene : 3;      // Execution Node Enables (0x020 bits 16-18)
-        uint32_t pad1 : 13;    // 0x020 bits 19-31
+        uint32_t tsr : 1;             // Task Status Register Enable (0x020 bit 0)
+        uint32_t tde : 1;             // Task Dependency Enable (0x020 bit 1; if 1, Header[9] @ 0x024 is dtid)
+        uint32_t pad : 1;             // 0x020 bit 2
+        uint32_t prefetch_dma_en : 1; // CacheDMA prefetch enable (0x020 bit 3, H15+)
+        uint32_t trace_en : 1;        // Perf trace enable (0x020 bit 4, H17+)
+        uint32_t ldtid_rdtid_en : 1;  // LDTID/RDTID enable (0x020 bit 5, H19)
+        uint32_t publish : 1;         // Publish bit (0x020 bit 6, H19)
+        uint32_t pad0 : 9;            // 0x020 bits 7-15
+        uint32_t ene : 3;             // Execution Node Enables (0x020 bits 16-18)
+        uint32_t pad1 : 13;           // 0x020 bits 19-31
     } ctrl_flags;             // 0x020 Header[8] (H16+ only; H14/H15 ends at 0x01c / 32 B)
-} ane_header_h16_t;           // 36 bytes (0x24); word 9 (0x024) is the first instruction word
+} ane_header_h16_t;           // 36 bytes (0x24) when tde==0 (stream at word 9); +4-byte Header[9] dtid when tde==1 (40 B, stream at word 10)
 ```
 
 ---
@@ -116,8 +123,9 @@ if ctrl_flags is not None:
     tsr = ctrl_flags & 1
     tde = (ctrl_flags >> 1) & 1
     ene = (ctrl_flags >> 16) & 7
+    dtid = (struct.unpack_from("<I", section_data, offset + 36)[0] & 0xFFFF) if (tde == 1 and offset + 40 <= total_len) else None
 else:
-    tsr = tde = ene = None
+    tsr = tde = ene = dtid = None
 ```
 
 ---
@@ -131,7 +139,12 @@ else:
 printf("        LogEvents: 0x%06x DebugLogEvents: 0x%06x DramLogEvents: 0x%06x Exceptions: 0x%06x\n",
        m4h->log_events, m4h->debug_log_events, m4h->dram_log_events, m4h->exceptions);
 if (subtype >= 7) {
-  printf("        TSR: %d TDE: %d\n", m4h->ctrl_flags.tsr, m4h->ctrl_flags.tde);
+  if (m4h->ctrl_flags.tde && offset + 40 <= total_len) {
+    uint32_t dtid = *(const uint32_t *)(ptr + offset + 36) & 0xFFFF;
+    printf("        TSR: %d TDE: %d DTID: 0x%04x\n", m4h->ctrl_flags.tsr, m4h->ctrl_flags.tde, dtid);
+  } else {
+    printf("        TSR: %d TDE: %d\n", m4h->ctrl_flags.tsr, m4h->ctrl_flags.tde);
+  }
 }
 ```
 
@@ -141,7 +154,10 @@ if (subtype >= 7) {
 ```python
 print(f"        LogEvents: 0x{log_events:06x} DebugLogEvents: 0x{debug_log_events:06x} DramLogEvents: 0x{dram_log_events:06x} Exceptions: 0x{exceptions:06x}")
 if subtype >= 7:
-    print(f"        TSR: {tsr} TDE: {tde}")
+    if dtid is not None:
+        print(f"        TSR: {tsr} TDE: {tde} DTID: 0x{dtid:04x}")
+    else:
+        print(f"        TSR: {tsr} TDE: {tde}")
 ```
 
 ---
@@ -152,12 +168,12 @@ if subtype >= 7:
 ```js
 const tid_and_size = view.getUint32(taskOffset + 0, true);
 const exe_cycles_raw = view.getUint32(taskOffset + 4, true);
-const log_events = view.getUint32(taskOffset + 8, true);
-const exceptions = view.getUint32(taskOffset + 12, true);
-const debug_log_events = view.getUint32(taskOffset + 16, true);
-const debug_exceptions = view.getUint32(taskOffset + 20, true);
-const dram_log_events = view.getUint32(taskOffset + 24, true);
-const unknown_flags = view.getUint32(taskOffset + 28, true);
+const log_events = view.getUint32(taskOffset + 8, true) & 0xFFFFFF;
+const exceptions = view.getUint32(taskOffset + 12, true) & 0xFFFFFF;
+const debug_log_events = view.getUint32(taskOffset + 16, true) & 0xFFFFFF;
+const debug_exceptions = view.getUint32(taskOffset + 20, true) & 0xFFFFFF;
+const dram_log_events = view.getUint32(taskOffset + 24, true) & 0xFFFFFF;
+const live_outs = view.getUint32(taskOffset + 28, true);
 const ctrl_flags = (cpusubtype >= 7) ? view.getUint32(taskOffset + 32, true) : undefined;
 
 const tid = tid_and_size & 0xFFFF;
@@ -165,5 +181,10 @@ const task_size = (tid_and_size >> 16) & 0x7FF;
 const exe_cycles = exe_cycles_raw & 0xFFFF;
 const tsr = (ctrl_flags !== undefined) ? (ctrl_flags & 0x1) : undefined;
 const tde = (ctrl_flags !== undefined) ? ((ctrl_flags >> 1) & 0x1) : undefined;
+const prefetch_dma_en = (ctrl_flags !== undefined) ? ((ctrl_flags >> 3) & 0x1) : undefined;
+const trace_en = (ctrl_flags !== undefined) ? ((ctrl_flags >> 4) & 0x1) : undefined;
+const ldtid_rdtid_en = (ctrl_flags !== undefined) ? ((ctrl_flags >> 5) & 0x1) : undefined;
+const publish = (ctrl_flags !== undefined) ? ((ctrl_flags >> 6) & 0x1) : undefined;
 const ene = (ctrl_flags !== undefined) ? ((ctrl_flags >> 16) & 0x7) : undefined;
+const dtid = (tde === 1) ? (view.getUint32(taskOffset + 36, true) & 0xFFFF) : undefined;
 ```

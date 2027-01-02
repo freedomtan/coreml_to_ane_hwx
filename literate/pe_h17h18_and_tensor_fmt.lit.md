@@ -1,10 +1,9 @@
 # Literate source: H17/H18 PE op-name table, and `get_hw_tensor_format_name_v17`
 
-Two more facts duplicated across `hwx_dump/hwx_parsing.m` and
-`hwx_dump/hwx_parsing.py` (found while surveying for further tangle
-candidates after wiring `literate/tangle.py check` into CI — see
-`literate/README.md`). Neither is present in `hwx_dump_js/hwx_parser.js`,
-which has no H17/H18 PE decode and no tensor-format-mode decode.
+Two more facts duplicated across `hwx_dump/hwx_parsing.m`,
+`hwx_dump/hwx_parsing.py`, and `hwx_dump_js/hwx_parser.js` (wired into
+`literate/tangle.py check` — see `literate/README.md`). Both tables
+are now tangled into all three parsers (`.m`, `.py`, `hwx_parser.js`).
 
 ## H17/H18 Planar Engine op-name table
 
@@ -27,17 +26,25 @@ static const char *pe_op_names[] = {"None", "Add", "Mul", "Min",
 pe_op_names = ["None", "Add", "Mul", "Min", "Max", "5?", "6?", "7?"]
 ```
 
+<!-- tangle: hwx_dump_js/hwx_parser.js#pe_h17h18_op_names -->
+```js
+const peH17H18OpNames = ["None", "Add", "Mul", "Min", "Max", "5?", "6?", "7?"];
+```
+
 ## `get_hw_tensor_format_name_v17`
 
 A 9-branch `(mode, mem_fmt, trunc, shift)` cascade mapping to tensor
-format names (FLOAT32/FLOAT16/INT8/UINT8/RAW12/Y12/INT16/Packed10/
-RAW10/Y10). Complex enough to be a real drift risk if hand-copied again;
-`.m` and `.py` currently agree exactly.
+format names (E4M3/FLOAT32/FLOAT16/INT8/UINT8/RAW12/Y12/INT16/Packed10/
+RAW10/Y10). `mem_fmt == 4` maps to `E4M3` (FP8, H18+ via
+`GetHWDMAMemoryFormat` case 12). Complex enough to be a real drift risk
+if hand-copied again; `.m` and `.py` currently agree exactly.
 
 <!-- tangle: hwx_dump/hwx_parsing.m#get_hw_tensor_format_name_v17 -->
 ```c
 const char *get_hw_tensor_format_name_v17(uint32_t mode, uint32_t mem_fmt,
                                           uint32_t trunc, uint32_t shift) {
+  if (mem_fmt == 4)
+    return "E4M3";
   if (mode == 3 && mem_fmt == 3 && shift == 1)
     return "FLOAT32";
   if (mode == 1 && mem_fmt == 2 && trunc == 3)
@@ -69,6 +76,8 @@ const char *get_hw_tensor_format_name_v17(uint32_t mode, uint32_t mem_fmt,
 <!-- tangle: hwx_dump/hwx_parsing.py#get_hw_tensor_format_name_v17 -->
 ```python
 def get_hw_tensor_format_name_v17(mode, mem_fmt, trunc, shift):
+    if mem_fmt == 4:
+        return "E4M3"
     if mode == 3 and mem_fmt == 3 and shift == 1:
         return "FLOAT32"
     if mode == 1 and mem_fmt == 2 and trunc == 3:
@@ -90,4 +99,25 @@ def get_hw_tensor_format_name_v17(mode, mem_fmt, trunc, shift):
         if mem_fmt == 1: return "Y10"
         if mem_fmt == 2: return "RAW10/Y10 (Shared)"
     return "UNKNOWN"
+```
+
+<!-- tangle: hwx_dump_js/hwx_parser.js#get_hw_tensor_format_name_v17 -->
+```js
+function getHwTensorFormatNameV17(mode, memFmt, trunc, shift) {
+  if (memFmt === 4) return "E4M3";
+  if (mode === 3 && memFmt === 3 && shift === 1) return "FLOAT32";
+  if (mode === 1 && memFmt === 2 && trunc === 3) return "FLOAT16";
+  if (mode === 0 && memFmt === 1) return "INT8";
+  if (mode === 0 && memFmt === 0 && shift === 0 && trunc === 0) return "UINT8";
+  if (mode === 1 && memFmt === 2 && trunc === 1 && shift === 0) return "RAW12";
+  if (mode === 1 && memFmt === 0 && trunc === 1 && shift === 1) return "Y12";
+  if (mode === 2 && memFmt === 3) return "INT16";
+  if (mode === 2 && memFmt === 0 && shift === 1) return "Packed10 (Deprecated?)";
+  if (mode === 1 && trunc === 3 && shift === 1) {
+    if (memFmt === 0) return "RAW10";
+    if (memFmt === 1) return "Y10";
+    if (memFmt === 2) return "RAW10/Y10 (Shared)";
+  }
+  return "UNKNOWN";
+}
 ```

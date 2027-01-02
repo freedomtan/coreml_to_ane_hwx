@@ -55,6 +55,7 @@ Apple updates the ANE hardware with almost every new chip. The architecture vers
 For the full per-ISA feature matrix (`ZinAneTd<Nu>::Set*` disassembly across 112 setters) and deep-dives on individual subsystems, see:
 - [`GUIDE_ANE_FEATURE_SUPPORT_BY_GENERATION.md`](GUIDE_ANE_FEATURE_SUPPORT_BY_GENERATION.md) — complete per-generation feature table & future ISA targets (`v26`–`v36`)
 - [`GUIDE_ANE_WINOGRAD.md`](GUIDE_ANE_WINOGRAD.md) — 1D/2D Winograd, `DoubleInt8`, `HalfWU`, and `DoubleMacMode`
+- [`GUIDE_ANE_FP8_HALFWU_AND_STOCHASTIC_ROUNDING.md`](GUIDE_ANE_FP8_HALFWU_AND_STOCHASTIC_ROUNDING.md) — FP8 (`E4M3`), `HalfWU`, and stochastic rounding (`RoundModeCfg` + `SRSeed[0..3]`)
 - [`GUIDE_H18G_H19_BONDED_NETWORKS.md`](GUIDE_H18G_H19_BONDED_NETWORKS.md) — H18g/H19 dual bonded + nonbonded networks
 - [`ANE_RCAS_ARCHITECTURE_REPORT.md`](ANE_RCAS_ARCHITECTURE_REPORT.md) — RCAS compare-and-swap sorting/ranking pipeline
 
@@ -165,15 +166,16 @@ struct ane_section_header {
 Because the Neural Engine compiles tasks on strict **16-byte alignments**, the compiler often inserts zero-filled padding blocks of 16 bytes between tasks. 
 If your parser reads Word 0 of a task block and finds `task_size === 0`, it means you have hit padding bytes. **Do not crash or stop parsing!** Simply advance your file pointer by 16 bytes and check the next alignment boundary.
 
-### 1. H14+ Task Descriptor Header (32 or 36 bytes)
-The header size depends on the hardware generation:
+### 1. H14+ Task Descriptor Header (32, 36, or 40 bytes)
+The header size depends on the hardware generation and `ctrl_flags.tde`:
 * **H14 / H15**: 32 bytes (8 words, `Header[0..7]`). The instruction stream starts at **word 8**. There is no `ctrl_flags` word.
-* **H16+**: 36 bytes (9 words, `Header[0..8]`). `Header[8]` is `ctrl_flags`; the instruction stream starts at **word 9**.
+* **H16+ (`tde == 0`)**: 36 bytes (9 words, `Header[0..8]`). `Header[8]` is `ctrl_flags`; the instruction stream starts at **word 9**.
+* **H16+ (`tde == 1`)**: 40 bytes (10 words, `Header[0..9]`). `Header[9]` (`0x024`) holds the optional 16-bit `dtid` (Dependent Task ID, `[15:0]`); the instruction stream starts at **word 10** (`0x028`).
 
 > [!IMPORTANT]
-> **Correction (verified against 70 real `.hwx` files).** Earlier revisions of this guide, and `ane_header_h16_t` in `ane_hwx_regs.h`, described a 40-byte H16+ header ending in a `dtid` field at `Header[9]`. That word is not a header field: it is the first word of the instruction stream. Decoding the stream from word 10 silently drops the first instruction (typically the 16-word KernelDMA burst); decoding H14/H15 from word 9 corrupts the Common block. The first-word values `0xFFC01540` (H16+) and `0xB60F0000`/`0x00E001E0` (H14/H15) are instruction headers, not IDs.
+> **Conditional `Header[9] = dtid` (verified against 70 standalone `.hwx` files and an M6 H18g `.hwx` binary).** Earlier revisions unconditionally described a 40-byte H16+ header ending in `dtid` at `Header[9]`, which silently dropped the first instruction (typically the 16-word KernelDMA burst) on standalone models where `tde == 0`. Later checking of a 1 GB M6 H18g `.hwx` binary (1,734,204 tasks) revealed `130,944` tasks with `ctrl_flags.tde == 1` that **do** carry a 16-bit `dtid` word at `Header[9]` (`0x024`, upper 16 bits always 0), pushing the instruction stream to **word 10**. Always gate `Header[9]` / `start_word` on `ctrl_flags.tde`.
 >
-> `ane_header_h16_t` (via `literate/td_header.lit.md`), `hwx_parsing.m`, `hwx_parsing.py`, and `hwx_dump_js/hwx_parser.js` have been updated to the true 36-byte (H16+) / 32-byte (H14/H15) layout without `dtid`, and no longer print `ENE`/`TSR`/`TDE` on H14/H15.
+> `ane_header_h16_t` (via `literate/td_header.lit.md`), `hwx_parsing.m`, `hwx_parsing.py`, and `hwx_dump_js/hwx_parser.js` handle both 36-byte (`tde == 0`) and 40-byte (`tde == 1`) H16+ headers, as well as 32-byte H14/H15 headers without `ENE`/`TSR`/`TDE`.
 
 #### C Structural Representation:
 <!-- LIT:BEGIN(ane_header_h16_doc) -->
@@ -193,17 +195,20 @@ typedef struct __attribute__((packed)) {
     uint32_t pad5 : 8;
     uint32_t dram_log_events : 24;   // DRAM event ring buffer mask (0x018 Header[6])
     uint32_t pad_lo : 8;
-    uint32_t unknown_flags;   // Reserved hardware flags (0x01c Header[7])
+    uint32_t live_outs;       // mir_info.live_outs via TdField 50 (0x01c Header[7])
     struct {
-        uint32_t tsr : 1;      // Task Status Register Enable (0x020 bit 0)
-        uint32_t tde : 1;      // Task Debug Enable (0x020 bit 1)
-        uint32_t pad : 1;      // 0x020 bit 2
-        uint32_t unknown : 1;  // 0x020 bit 3
-        uint32_t pad0 : 12;    // 0x020 bits 4-15
-        uint32_t ene : 3;      // Execution Node Enables (0x020 bits 16-18)
-        uint32_t pad1 : 13;    // 0x020 bits 19-31
+        uint32_t tsr : 1;             // Task Status Register Enable (0x020 bit 0)
+        uint32_t tde : 1;             // Task Dependency Enable (0x020 bit 1; if 1, Header[9] @ 0x024 is dtid)
+        uint32_t pad : 1;             // 0x020 bit 2
+        uint32_t prefetch_dma_en : 1; // CacheDMA prefetch enable (0x020 bit 3, H15+)
+        uint32_t trace_en : 1;        // Perf trace enable (0x020 bit 4, H17+)
+        uint32_t ldtid_rdtid_en : 1;  // LDTID/RDTID enable (0x020 bit 5, H19)
+        uint32_t publish : 1;         // Publish bit (0x020 bit 6, H19)
+        uint32_t pad0 : 9;            // 0x020 bits 7-15
+        uint32_t ene : 3;             // Execution Node Enables (0x020 bits 16-18)
+        uint32_t pad1 : 13;           // 0x020 bits 19-31
     } ctrl_flags;             // 0x020 Header[8] (H16+ only; H14/H15 ends at 0x01c / 32 B)
-} ane_header_h16_t;           // 36 bytes (0x24); word 9 (0x024) is the first instruction word
+} ane_header_h16_t;           // 36 bytes (0x24) when tde==0 (stream at word 9); +4-byte Header[9] dtid when tde==1 (40 B, stream at word 10)
 <!-- LIT:END(ane_header_h16_doc) -->
 
 ---
@@ -485,7 +490,7 @@ Common convolution patterns:
 #### 4. Neural Engine (NE) (H14 Base `0x0D00`, H15/H16+ Base `0x4900`)
 * **H13 (5 registers)**: `KernelCfg`, `MacCfg`, `MatrixVectorBias`, `AccBias`, `PostScale`
 * **H14/H15 (12 registers, same layout as H16; RCAS starts at H15)**: `KernelCfg`, `MacCfg`, `MatrixVectorBias`, `NEBias`, `PostScale`, `RcasConfig` (H15+ only), `RoundModeCfg`, `SRSeed[0]` through `SRSeed[3]`, `QuantZeroPoint`
-* **H16–H18 (12 registers); H19 (13 registers, inserting 1 word at offset 1 before `MacCfg`)**: `KernelCfg`, `MacCfg`, `MatrixVectorBias`, `NEBias`, `PostScale`, `RcasConfig`, `RoundModeCfg`, `SRSeed[0]` through `SRSeed[3]`, `QuantZeroPoint`
+* **H16–H18 (12 registers); H19 (13 registers, inserting `KernelCfg2` at offset 1 before `MacCfg`)**: `KernelCfg`, `KernelCfg2` (H19 only), `MacCfg`, `MatrixVectorBias`, `NEBias`, `PostScale`, `RcasConfig`, `RoundModeCfg`, `SRSeed[0]` through `SRSeed[3]`, `QuantZeroPoint`
 
 #### 5-8. TileDMA Source, TileDMA Destination, KernelDMA Source, CacheDMA
 These four blocks' H16+ register names aren't enumerated here as plain name lists like the blocks above — they're larger (21-81 registers each) and every field each parser actually decodes is already given a full bit-level breakdown in §6.4-§6.7 below (word numbers, bit ranges, and value tables), which is more useful than a bare name list. See §6.4 (TileDMA Source), §6.5 (TileDMA Destination), §6.6 (KernelDMA Source), and §6.7 (CacheDMA).
@@ -522,13 +527,14 @@ Controls the layout, datatype, and density of model weights. This section descri
 * **reuse** (`bit [10]`): Core weight buffer reuse. If `1`, the engine reuses the weights already stored in the local buffer from the previous layer, avoiding a slow DRAM reload.
 * **sbs_w** (`bits [23:21]`): Sparse block size selector for weights.
 * **asym** (`bit [24]`, H16+ only — `STUB` on H15 and earlier): Asymmetric Quantization Enable. If `1`, weights use a non-zero zero-point (vs. symmetric quantization).
+* **palette_block_size** (`bits [27:25]`, H17+ only): Log2 palette block size (`SetPaletteBlockSize`; mirrored to KernelDMASrc `MasterCfg` bits `[13:11]`).
 * **detect_zeros** (`bit [28]`, H17+ only): If `1`, the engine skips MAC cycles for zero-valued weights at runtime. Unassigned padding on H16.
 
 #### B. MacCfg Register (NE Block + 1 on H16–H18, + 2 on H19)
 Determines what mathematical operation the core execution units perform.
 
 > [!IMPORTANT]
-> **H19 NE register offsets.** Compiled H19 (`cpusubtype 11`) files insert one register at NE word 1: `KernelCfg` stays at word 0, **`MacCfg` is word 2** (byte `0x4908`), `PostScale` word 5 and **`RcasConfig` word 6** (byte `0x4918`). The values use the H16 bit layout (an RCAS task reads `MacCfg = 0x183c0d`, `RcasConfig = 0x12003` on both). The parsers skip the inserted word before applying the H16 NE printer. The bit layout below applies to H16–H19.
+> **H19 NE register offsets.** Compiled H19 (`cpusubtype 11`) files insert **`KernelCfg2`** (multi-palette config: `[0]` `multi_palette_en`, `[5:1]` `palette_group_size` log2) at NE word 1 (`0x4904`): `KernelCfg` stays at word 0, **`MacCfg` is word 2** (byte `0x4908`), `PostScale` word 5 and **`RcasConfig` word 6** (byte `0x4918`). The values use the H16 bit layout (an RCAS task reads `MacCfg = 0x183c0d`, `RcasConfig = 0x12003` on both). The parsers skip `KernelCfg2` before applying the H16 NE printer and decode `KernelCfg2` separately. The bit layout below applies to H16–H19.
 * **op** (`bits [2:0]`): Core Operation
   * `0`: Conv
   * `1`: EWSqr (ElementWise Square)
@@ -697,7 +703,9 @@ All three source-config words share the same low-bit layout:
 * **interleave** (`bits [11:8]`): Channel interleave factor.
 * **alias_planar_src** (`bit [20]`) / **alias_planar_rslt** (`bit [22]`): Alias onto the Planar Engine's source/result buffer instead.
 * **compression** (`bits [26:25]`): L2 compression mode for this stream.
-* `SrcIdxCfg` additionally has **bit27** (`bit [27]`, meaning not yet decoded by any parser — printed as a raw bit by `.py`) in place of `Src1Cfg`/`Src2Cfg`'s `compression` field at that position. ANECompiler writes it only through the generic `SetField` setter (field 40); no caller passing that field was found, and `SrcIdxCfg` is zero wherever it is written in 173 compiled `h16`-`h19` files, so its meaning is still unknown.
+* **fifo_mode** (`bit [27]`, H17+ on `Src1Cfg`/`Src2Cfg`): Enable L2 FIFO mode (`SetL2Src1/2FIFOMode`).
+* **double_rate_mode** (`bit [31]`, H19 on `Src1Cfg`/`Src2Cfg`): Enable L2 double-rate DMA mode (`SetL2Src1/2DmaDoubleRateMode`).
+* `SrcIdxCfg` additionally exposes **bit27** (`bit [27]`, matching `Src1Cfg`/`Src2Cfg`'s `fifo_mode` position rather than `compression` at `[26:25]`). ANECompiler writes it only through the generic `SetField` setter (field 40); no caller passing that field was found, and `SrcIdxCfg` is zero wherever it is written in compiled `h16`-`h19` files.
 
 #### Src1 / Src2 / SrcIdx tensor-address blocks (Words 4-17, `0x4110`-`0x4144`)
 Each of the three source streams has a `Base`/`ChannelStride`/`RowStride`/`DepthStride`/`GroupStride` quintet (`SrcIdx` omits `RowStride`, so it's a quartet: `Base`/`ChannelStride`/`DepthStride`/`GroupStride`). Every one of these words uses the same **shifted-pointer encoding**: a 17-bit value at `bits [20:4]`, with the low 4 bits always zero (16-byte-aligned) and `bits [3:0]`/`bits [31:21]` unused/reserved:
@@ -751,12 +759,12 @@ Feeds tile data from DRAM into the Convolution/NE pipeline for up to two sources
 > |---|---|---|
 > | Mode | [1:0] | [1:0] |
 > | Interleave | [27:24] | [7:4] |
-> | MemFmt | [13:12] | [10:8] (adds value 4, meaning unknown) |
+> | MemFmt | [13:12] | [10:8] (`0=UINT, 1=SINT, 2=FP16, 3=FP32, 4=E4M3` via `GetHWDMAMemoryFormat`) |
 > | Truncation | [6:4] | [13:12] |
 > | Shift | [11:8] (Dst [10:8]) | [15] |
 > | OffCh | [18:16] | [18:16] |
 > | CmpVec | [31:28] | [23:20] |
-> | Dst ZeroPad (F, L) | [20], [21] | [28], [29] (bits 30-31 also set; meaning unknown) |
+> | Dst ZeroPad (L, F, Left, Right; active-low) | [20], [21] (`20=last, 21=first`) | [28], [29], [30], [31] (`28=last, 29=first, 30=left, 31=right`) |
 >
 > The Dst block has a third inserted word before the compressed size, which is at word 21 (H16: 18), with the crop offset at 23 (H16: 20). The words inserted at Src 4-5 and Dst 2 hold `DataSetId`.
 >
@@ -789,6 +797,7 @@ Reuses `get_hw_tensor_format_name_v17(mode, mem_fmt, trunc, shift)` (see `hwx_pa
 * **mem_fmt** (`bits [13:12]`) → `mem_fmt`.
 * **offset_ch** (`bits [18:16]`): Channel offset — an unsigned 3-bit field (printed unsigned as `0`-`7`).
 * **interleave** (`bits [27:24]`): Channel interleave factor.
+* **e4m3_overflow** (`bit [24]`, H18+ `Src1Fmt`/`Src2Fmt`): E4M3 overflow handling (`SetTileDmaSrc1E4M3Overflow`).
 * **cmp_vec** (`bits [31:28]`): Compression vector width — an unsigned 4-bit field (`0`-`15`, same non-sign-extended convention as `offset_ch`).
 
 #### CompInfo / CompSize / CropOffset (Word 30 + 31-33 for Src1, Word 34 + 35-37 for Src2)
@@ -844,7 +853,7 @@ Same `get_hw_tensor_format_name_v17` cascade as TileDMA Source's `Fmt`, but with
 * **mode** (`bits [1:0]`), **trunc** (`bits [6:4]`), **mem_fmt** (`bits [13:12]`) → feed `get_hw_tensor_format_name_v17`.
 * **shift** (`bits [10:8]`, only **3 bits** here — narrower than TileDMA Source's 4-bit `shift`) → also feeds `get_hw_tensor_format_name_v17`.
 * **offset_ch** (`bits [18:16]`): unsigned, same non-sign-extended convention as TileDMA Source.
-* **zero_pad_first** (`bit [20]`) / **zero_pad_last** (`bit [21]`): Pad the first/last element of a row with zero instead of a real sample.
+* **zero_pad_last** (`bit [20]`) / **zero_pad_first** (`bit [21]`): Active-low zero-pad flags (`1`=off, `0`=zero-pad). On H18/H19 these move to `[31:28]` as `last` (`28`), `first` (`29`), `left` (`30`), and `right` (`31`), all active-low (`SetTileDmaDstZeroPad`).
 * **interleave** (`bits [27:24]`), **cmp_vec** (`bits [31:28]`): same meaning as TileDMA Source.
 
 #### DstCompInfo (Word 16, `0x5140`)
@@ -864,11 +873,15 @@ Streams compressed/sparse weight coefficients, bias, post-scale, palette, and no
 * **group_kernel_reuse** (`bit [4]`): Reuse the previous layer's weight group across this one.
 * **kernel_sparse_fmt** (`bit [5]`): Weights are stored in the sparse (zero-pruned) format.
 * **master_enable** (`bit [6]`): Master enable for the whole KernelDMA block.
+* **palette_block_size** (`bits [13:11]`, H17+ only): Log2 palette block size (`SetPaletteBlockSize`; mirrors NE `KernelCfg` bits `[27:25]`).
 
-#### AlignedCoeffSize (Word 1, `0x5504`)
+#### AlignedCoeffSize (Word 1, `0x5504`; Word 2, `0x5508` on H19)
 Raw 32-bit value (coefficient buffer size, alignment-padded); printed as-is, not bit-decomposed by either parser.
 
-#### Prefetch (Word 2, `0x5508`)
+> [!NOTE]
+> **H19 `KernelCfg2` insertion.** On H19 (ISA v24), word 1 (`0x5504`) is **`KernelCfg2`** (`[0]` `multi_palette_en`, `[5:1]` `palette_group_size` log2, `[9:6]` `size_one_lut` log2 via `SetMultiPaletteSizeOneLut`), shifting `AlignedCoeffSize` to word 2 (`0x5508`) and `Prefetch` to word 3 (`0x550C`). `KernelBaseLo` (`0x5510`) onward are unaffected.
+
+#### Prefetch (Word 2, `0x5508`; Word 3, `0x550C` on H19)
 * **early_term_en** (`bit [0]`): Allow early termination of a prefetch (`H16` prints this as `Early`).
 * **prefetch_rate** (`bits [31:16]`): Prefetch throttling rate (`H16` prints this as `Rate`). H17/H18 print this word raw instead of decoding it.
 
@@ -1324,7 +1337,6 @@ int main(int argc, char **argv) {
     uint32_t offset = 0x10; // Skip 16-byte ANE section header (section 3)
     int task_count = 0;
     int header_bytes = (header.cpusubtype >= 7) ? 36 : 32;
-    int start_word = (header.cpusubtype >= 7) ? 9 : 8;
 
     while (offset + header_bytes <= text_size) {
         const ANE_task_header_t *task = (const ANE_task_header_t *)(text_data + offset);
@@ -1336,12 +1348,13 @@ int main(int argc, char **argv) {
             continue;
         }
 
+        const uint32_t *instructions = (const uint32_t *)(text_data + offset);
+        int start_word = (header.cpusubtype >= 7) ? ((instructions[8] & 2) ? 10 : 9) : 8;
         if (size_words < (uint32_t)start_word || offset + size_bytes > text_size) break;
 
         printf("\n--- Task #%d (ID: 0x%04x, size: %u bytes) ---\n", task_count++, task->tid, size_bytes);
 
         // Decode task's instruction stream updating running_regs
-        const uint32_t *instructions = (const uint32_t *)(text_data + offset);
         decode_instructions(instructions, size_words, start_word);
 
         // Analyze and print register states
@@ -1366,7 +1379,7 @@ These points were found while writing an independent Haskell parser (`hwx_dump/h
 
 | # | Topic | Finding |
 | :-- | :--- | :--- |
-| 1 | Task header size | H14/H15: 8 words, stream at word 8. H16+: 9 words, stream at word 9. There is no `dtid`. **Fixed in `ane_hwx_regs.h`, all 3 parsers, `literate/td_header.lit.md`, and section 3.** |
+| 1 | Task header size | H14/H15: 8 words, stream at word 8. H16+: 9 words (stream at word 9) when `tde == 0`, or 10 words (`Header[9] = dtid[15:0]`, stream at word 10) when `tde == 1`. Verified on 70 standalone files (`tde == 0`) and 130,944 `tde == 1` tasks in an M6 H18g binary. **Fixed in `ane_hwx_regs.h`, all 3 parsers, `literate/td_header.lit.md`, and section 3.** |
 | 2 | Register-file size | 0x20000 words, not 8192; H13 needs it. **Fixed above (section 5).** |
 | 3 | Block base addresses | H14 uses the old window; H15 uses the `0x4100...` window. **Fixed above (section 5).** |
 | 4 | H13 format | Header + register stream, chained by `next_pointer`; not fixed offsets. **Fixed above (section 8).** |

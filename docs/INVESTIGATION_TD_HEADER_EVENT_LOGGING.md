@@ -66,7 +66,7 @@ This visitor unmasks events:
 
 ---
 
-## 3. The Complete H16+ Task Descriptor Header (36 Bytes / 9 Words)
+## 3. The Complete H16+ Task Descriptor Header (36 Bytes, or 40 Bytes if `tde == 1`)
 
 | Word | Byte Offset | Field Name | Width | Semantics |
 | :--- | :--- | :--- | :--- | :--- |
@@ -85,11 +85,12 @@ This visitor unmasks events:
 | | `0x017` | `pad5` | 8 bits | Alignment padding |
 | **6** | `0x018` | `dram_log_events` | 24 bits | DRAM event ring buffer flush mask (previously misidentified as `live_outs`) |
 | | `0x01b` | `pad_lo` | 8 bits | Alignment padding |
-| **7** | `0x01c` | `unknown_flags` | 32 bits | Reserved hardware control flags |
-| **8** | `0x020` | `ctrl_flags` | 32 bits | Control flags: `tsr` (bit 0), `tde` (bit 1), `pad` (bit 2), `unknown` (bit 3), `pad0` (bits 4-15), `ene` (bits 16-18), `pad1` (bits 19-31) |
+| **7** | `0x01c` | `live_outs` | 32 bits | `mir_info.live_outs` (written via `TdField 50`; previously `unknown_flags`) |
+| **8** | `0x020` | `ctrl_flags` | 32 bits | Control flags: `tsr` (bit 0), `tde` (bit 1, Task Dependency Enable), `pad` (bit 2), `prefetch_dma_en` (bit 3, H15+), `trace_en` (bit 4, H17+), `ldtid_rdtid_en` (bit 5, H19), `publish` (bit 6, H19), `pad0` (bits 7-15), `ene` (bits 16-18), `pad1` (bits 19-31) |
+| **9** | `0x024` | `dtid` *(optional)* | 16 bits (`[15:0]`) | Present **only when `ctrl_flags.tde == 1`**: Dependent Task ID (upper 16 bits 0). When `tde == 1`, the instruction stream starts at word 10 (`0x028`). |
 
 > [!NOTE]
-> Earlier revisions listed a 40-byte header with a `dtid` field at Word 9 (`0x024`). Verification against compiled `.hwx` binaries showed that Word 9 (`0x024`) on H16+ is the **first instruction stream word**, not a header field. H16+ headers are 36 bytes / 9 words (`Header[0..8]`), and H14/H15 headers are 32 bytes / 8 words (`Header[0..7]`, ending before `ctrl_flags`). See [`literate/td_header.lit.md`](../literate/td_header.lit.md) and [`GUIDE_ANE_HWX_FORMAT.md`](GUIDE_ANE_HWX_FORMAT.md) §3.
+> Earlier revisions unconditionally listed a 40-byte header with `dtid` at Word 9 (`0x024`), which dropped the first instruction word on standalone models where `tde == 0`. Verified against both 70 standalone `.hwx` files (`tde == 0`, 36 B / stream at word 9) and an M6 H18g `.hwx` binary (`130,944` `tde == 1` tasks out of `1,734,204`, 40 B / `dtid` at word 9 / stream at word 10), `Header[9]` is conditionally present iff `tde == 1`. H14/H15 headers are 32 bytes / 8 words (`Header[0..7]`, ending before `ctrl_flags`). See [`literate/td_header.lit.md`](../literate/td_header.lit.md) and [`GUIDE_ANE_HWX_FORMAT.md`](GUIDE_ANE_HWX_FORMAT.md) §3.
 
 ---
 

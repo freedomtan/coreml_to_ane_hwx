@@ -166,17 +166,20 @@ typedef struct __attribute__((packed)) {
   uint32_t pad5 : 8;
   uint32_t dram_log_events : 24;   // 0x018 (Header[6] 0-23, hw.td_header6.dram_log_events)
   uint32_t pad_lo : 8;
-  uint32_t unknown_flags;  // 0x01c (Header[7])
+  uint32_t live_outs;  // 0x01c (Header[7], mir_info.live_outs via TdField 50)
   struct {
-    uint32_t tsr : 1;      // 0x020 bit 0
-    uint32_t tde : 1;      // 0x020 bit 1
-    uint32_t pad : 1;      // 0x020 bit 2
-    uint32_t unknown : 1;  // 0x020 bit 3
-    uint32_t pad0 : 12;    // 0x020 bits 4-15
-    uint32_t ene : 3;      // 0x020 bits 16-18
-    uint32_t pad1 : 13;    // 0x020 bits 19-31
+    uint32_t tsr : 1;              // 0x020 bit 0
+    uint32_t tde : 1;              // 0x020 bit 1: Task Dependency Enable (if 1, Header[9] @ 0x024 is dtid)
+    uint32_t pad : 1;              // 0x020 bit 2
+    uint32_t prefetch_dma_en : 1;  // 0x020 bit 3 (H15+: CacheDMA prefetch enable)
+    uint32_t trace_en : 1;         // 0x020 bit 4 (H17+: SetTdHeaderPerfTraceEn)
+    uint32_t ldtid_rdtid_en : 1;   // 0x020 bit 5 (H19: SetLdtid / SetRdtidOnHeader)
+    uint32_t publish : 1;          // 0x020 bit 6 (H19: SetPublishBit)
+    uint32_t pad0 : 9;             // 0x020 bits 7-15
+    uint32_t ene : 3;              // 0x020 bits 16-18
+    uint32_t pad1 : 13;            // 0x020 bits 19-31
   } ctrl_flags;            // 0x020 (Header[8], H16+ only; H14/H15 ends at 0x01c / 32 B)
-} ane_header_h16_t;        // 36 bytes (0x24); word 9 (0x024) is the first instruction word
+} ane_header_h16_t;        // 36 bytes (0x24) when tde==0 (stream at word 9); +4-byte Header[9] dtid when tde==1 (40 B, stream at word 10)
 // LIT:END(ane_header_h16)
 
 typedef struct {
@@ -810,8 +813,8 @@ typedef struct {
     uint32_t pad3 : 2;
     uint32_t offset_ch : 3;  // [18:16]
     uint32_t pad4 : 1;
-    uint32_t zero_pad_first : 1;  // [20]
-    uint32_t zero_pad_last : 1;   // [21]
+    uint32_t zero_pad_last : 1;   // [20] active-low (1=off)
+    uint32_t zero_pad_first : 1;  // [21] active-low (1=off)
     uint32_t pad5 : 2;
     uint32_t interleave : 4;  // [27:24]
     uint32_t cmp_vec : 4;     // [31:28]
@@ -850,7 +853,7 @@ typedef struct {
     uint32_t pad1_1 : 10;             // [20:11]
     uint32_t sparse_block_size : 3;   // [23:21]
     uint32_t asym_quant_en : 1;       // [24]
-    uint32_t pad2a : 3;                // [27:25]
+    uint32_t palette_block_size : 3;  // [27:25] (log2, SetPaletteBlockSize)
     uint32_t detect_zeros : 1;        // [28]
     uint32_t pad2b : 3;                // [31:29]
   } kernel_cfg;
@@ -887,9 +890,10 @@ typedef struct {
     uint32_t pad3 : 5;
   } rcas_config;
   struct {
-    uint32_t sr_mode : 4;
-    uint32_t sr_int_bits : 4;
-    uint32_t pad0 : 24;
+    uint32_t sr_mode : 2;      // [1:0] SetStochasticRoundMode
+    uint32_t pad0 : 2;         // [3:2]
+    uint32_t sr_int_bits : 5;  // [8:4] SetStochasticRoundIntegerBits
+    uint32_t pad1 : 23;        // [31:9]
   } round_mode_cfg;
   uint32_t sr_seed[4];
   uint32_t quant_zero_point;
@@ -909,7 +913,7 @@ typedef struct {
     uint32_t pad1_1 : 10;              // [20:11]
     uint32_t sparse_block_size : 3;    // [23:21]
     uint32_t asym_quant_en : 1;        // [24]
-    uint32_t pad2a : 3;                // [27:25]
+    uint32_t palette_block_size : 3;   // [27:25] (log2, SetPaletteBlockSize)
     uint32_t detect_zeros : 1;         // [28]
     uint32_t pad2b : 3;                // [31:29]
   } kernel_cfg;
@@ -946,9 +950,10 @@ typedef struct {
     uint32_t pad3 : 5;
   } rcas_config;
   struct {
-    uint32_t sr_mode : 4;
-    uint32_t sr_int_bits : 4;
-    uint32_t pad0 : 24;
+    uint32_t sr_mode : 2;      // [1:0] SetStochasticRoundMode
+    uint32_t pad0 : 2;         // [3:2]
+    uint32_t sr_int_bits : 5;  // [8:4] SetStochasticRoundIntegerBits
+    uint32_t pad1 : 23;        // [31:9]
   } round_mode_cfg;
   uint32_t sr_seed[4];
   uint32_t quant_zero_point;
@@ -956,7 +961,7 @@ typedef struct {
 } __attribute__((packed)) ane_ne_h18_t;
 
 // [0x4900] Neural Engine (NE) Block (H19)
-// H19 is the H18 layout with one register inserted at word 1.
+// H19 inserts kernel_cfg2 (multi-palette config) at word 1 (0x4904).
 typedef struct {
   struct {
     uint32_t kernel_fmt : 2;           // [1:0]
@@ -969,11 +974,15 @@ typedef struct {
     uint32_t pad1_1 : 10;              // [20:11]
     uint32_t sparse_block_size : 3;    // [23:21]
     uint32_t asym_quant_en : 1;        // [24]
-    uint32_t pad2a : 3;                // [27:25]
+    uint32_t palette_block_size : 3;   // [27:25] (log2, SetPaletteBlockSize)
     uint32_t detect_zeros : 1;         // [28]
     uint32_t pad2b : 3;                // [31:29]
   } kernel_cfg;
-  uint32_t res_word1;  // inserted on H19; not seen written
+  struct {
+    uint32_t multi_palette_en : 1;    // [0] SetMultiPaletteEnable
+    uint32_t palette_group_size : 5;  // [5:1] log2, SetPaletteGroupSize
+    uint32_t pad0 : 26;               // [31:6]
+  } kernel_cfg2;  // [0x4904] inserted on H19 (hw.ne_config.ane_ne_config.kernel_cfg2)
   struct {
     uint32_t op_mode : 3;         // [2:0]
     uint32_t kernel_mode : 1;     // [3]
@@ -1007,9 +1016,10 @@ typedef struct {
     uint32_t pad3 : 5;
   } rcas_config;
   struct {
-    uint32_t sr_mode : 4;
-    uint32_t sr_int_bits : 4;
-    uint32_t pad0 : 24;
+    uint32_t sr_mode : 2;      // [1:0] SetStochasticRoundMode
+    uint32_t pad0 : 2;         // [3:2]
+    uint32_t sr_int_bits : 5;  // [8:4] SetStochasticRoundIntegerBits
+    uint32_t pad1 : 23;        // [31:9]
   } round_mode_cfg;
   uint32_t sr_seed[4];
   uint32_t quant_zero_point;

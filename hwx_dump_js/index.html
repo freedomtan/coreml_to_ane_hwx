@@ -232,15 +232,70 @@
     }
 
     .task-item {
-      padding: 0.75rem 1rem;
+      padding: 0.65rem 0.9rem;
       background: rgba(255, 255, 255, 0.02);
       border: 1px solid var(--border-color);
       border-radius: 8px;
       cursor: pointer;
       transition: all 0.2s ease;
       display: flex;
+      flex-direction: column;
+      align-items: stretch;
+      gap: 0.25rem;
+    }
+
+    .task-item-row {
+      display: flex;
       justify-content: space-between;
       align-items: center;
+      width: 100%;
+      gap: 0.5rem;
+    }
+
+    .task-item-badges {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.25rem;
+    }
+
+    .mini-flag {
+      display: inline-block;
+      padding: 0.08rem 0.35rem;
+      border-radius: 4px;
+      font-size: 0.64rem;
+      font-weight: 700;
+      font-family: var(--font-mono);
+      letter-spacing: 0.02em;
+    }
+
+    .mini-flag-tde {
+      background: rgba(245, 158, 11, 0.16);
+      color: #fcd34d;
+      border: 1px solid rgba(245, 158, 11, 0.35);
+    }
+
+    .mini-flag-pub {
+      background: rgba(16, 185, 129, 0.16);
+      color: #6ee7b7;
+      border: 1px solid rgba(16, 185, 129, 0.35);
+    }
+
+    .mini-flag-2x {
+      background: rgba(168, 85, 247, 0.16);
+      color: #d8b4fe;
+      border: 1px solid rgba(168, 85, 247, 0.35);
+    }
+
+    .mini-flag-fifo {
+      background: rgba(59, 130, 246, 0.16);
+      color: #93c5fd;
+      border: 1px solid rgba(59, 130, 246, 0.35);
+    }
+
+    .mini-flag-pf {
+      background: rgba(244, 114, 182, 0.14);
+      color: #f9a8d4;
+      border: 1px solid rgba(244, 114, 182, 0.32);
     }
 
     .task-item:hover {
@@ -486,6 +541,55 @@
       color: var(--text-main);
       font-family: var(--font-family);
       font-size: 0.8rem;
+    }
+
+    .flag-filter-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.3rem;
+    }
+
+    .flag-pill {
+      background: rgba(255, 255, 255, 0.03);
+      border: 1px solid var(--border-color);
+      color: var(--text-muted);
+      border-radius: 999px;
+      padding: 0.18rem 0.5rem;
+      font-size: 0.7rem;
+      font-family: var(--font-mono);
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+
+    .flag-pill:hover:not(:disabled) {
+      border-color: var(--color-primary);
+      color: var(--text-main);
+    }
+
+    .flag-pill.active {
+      background: rgba(168, 85, 247, 0.18);
+      border-color: var(--color-primary);
+      color: #e9d5ff;
+      font-weight: 600;
+    }
+
+    .flag-pill:disabled {
+      opacity: 0.35;
+      cursor: not-allowed;
+    }
+
+    .flag-on {
+      color: #34d399;
+      font-weight: 700;
+    }
+
+    .flag-warn {
+      color: #fbbf24;
+      font-weight: 700;
+    }
+
+    .flag-off {
+      color: var(--text-muted);
     }
 
     .pagination-bar {
@@ -768,7 +872,14 @@
             <select id="stream-filter" style="display: none;" onchange="onTaskFilterChange()">
               <option value="ALL">All Streams</option>
             </select>
-            <input type="text" id="task-filter" placeholder="Filter by task # or TID (e.g. 0x0010)..." oninput="onTaskFilterChange()" />
+            <input type="text" id="task-filter" placeholder="Filter by task #, TID, or DTID (e.g. 0x0010)..." oninput="onTaskFilterChange()" />
+            <div class="flag-filter-row" id="flag-filter-row">
+              <button type="button" class="flag-pill" data-flag="tde" data-label="TDE" onclick="toggleFlagFilter('tde')">TDE</button>
+              <button type="button" class="flag-pill" data-flag="publish" data-label="Publish" onclick="toggleFlagFilter('publish')">Publish</button>
+              <button type="button" class="flag-pill" data-flag="doubleRate" data-label="DoubleRate" onclick="toggleFlagFilter('doubleRate')">DoubleRate</button>
+              <button type="button" class="flag-pill" data-flag="fifo" data-label="FIFO" onclick="toggleFlagFilter('fifo')">FIFO</button>
+              <button type="button" class="flag-pill" data-flag="prefetchDma" data-label="PrefetchDMA" onclick="toggleFlagFilter('prefetchDma')">PrefetchDMA</button>
+            </div>
           </div>
           <div class="task-list" id="task-selector-list">
             <!-- Populated dynamically -->
@@ -1096,11 +1207,11 @@
                     <span class="detail-val" id="val-td-words">N/A</span>
                   </div>
                   <div class="detail-row">
-                    <span class="detail-lbl">DRAM Log Events (Hdr[6])</span>
+                    <span class="detail-lbl" id="lbl-td-dramlog">DRAM Log Events (Hdr[6])</span>
                     <span class="detail-val" id="val-td-dramlog">N/A</span>
                   </div>
                   <div class="detail-row">
-                    <span class="detail-lbl">Live Outs (Hdr[7])</span>
+                    <span class="detail-lbl" id="lbl-td-liveouts">Live Outs (Hdr[7])</span>
                     <span class="detail-val" id="val-td-liveouts">N/A</span>
                   </div>
                 </div>
@@ -1114,7 +1225,7 @@
                     <span class="detail-val" id="val-td-tde">N/A</span>
                   </div>
                   <div class="detail-row">
-                    <span class="detail-lbl">Dependent Task ID (DTID, Hdr[9])</span>
+                    <span class="detail-lbl" id="lbl-td-dtid">Dependent Task ID (DTID, Hdr[9])</span>
                     <span class="detail-val" id="val-td-dtid">N/A</span>
                   </div>
                   <div class="detail-row">
@@ -1205,6 +1316,7 @@
     let selectedTaskIdx = 0;
     let filteredTaskIndices = [];
     let taskPage = 0;
+    let activeFlagFilters = new Set();
     const TASK_PAGE_SIZE = 200;
 
     // Set up Drag & Drop listeners
@@ -1247,6 +1359,7 @@
           document.getElementById('dashboard').style.display = 'grid';
           displayFileMetadata(file);
           initStreamFilter();
+          initFlagFilters();
           document.getElementById('task-filter').value = '';
           onTaskFilterChange();
           if (parsedData.tasks.length > 0) selectTask(0);
@@ -1297,6 +1410,59 @@
       });
     }
 
+    function getTaskFlags(task) {
+      const h = task.header || {};
+      const l2 = task.decodedInfo && task.decodedInfo.l2;
+      const tdma = task.decodedInfo && task.decodedInfo.tileDma;
+      return {
+        tde: h.tde === 1,
+        publish: h.publish === 1,
+        prefetchDma: h.prefetch_dma_en === 1,
+        ldtidRdtid: h.ldtid_rdtid_en === 1,
+        traceEn: h.trace_en === 1,
+        fifo: Boolean((l2 && l2.Src1Cfg && l2.Src1Cfg.fifoMode) || (l2 && l2.Src2Cfg && l2.Src2Cfg.fifoMode)),
+        doubleRate: Boolean(
+          (l2 && l2.Src1Cfg && l2.Src1Cfg.doubleRateMode) ||
+          (l2 && l2.Src2Cfg && l2.Src2Cfg.doubleRateMode) ||
+          (tdma && (tdma.Src1DoubleRate || tdma.Src2DoubleRate))
+        )
+      };
+    }
+
+    function initFlagFilters() {
+      activeFlagFilters.clear();
+      const counts = { tde: 0, publish: 0, doubleRate: 0, fifo: 0, prefetchDma: 0 };
+      if (parsedData && parsedData.tasks) {
+        for (let i = 0; i < parsedData.tasks.length; i++) {
+          const flags = getTaskFlags(parsedData.tasks[i]);
+          if (flags.tde) counts.tde++;
+          if (flags.publish) counts.publish++;
+          if (flags.doubleRate) counts.doubleRate++;
+          if (flags.fifo) counts.fifo++;
+          if (flags.prefetchDma) counts.prefetchDma++;
+        }
+      }
+      document.querySelectorAll('#flag-filter-row .flag-pill').forEach(btn => {
+        const flag = btn.dataset.flag;
+        const label = btn.dataset.label || btn.innerText;
+        const count = counts[flag] || 0;
+        btn.classList.remove('active');
+        btn.disabled = count === 0;
+        btn.innerText = count > 0 ? `${label} (${count})` : label;
+      });
+    }
+
+    function toggleFlagFilter(flag) {
+      if (activeFlagFilters.has(flag)) {
+        activeFlagFilters.delete(flag);
+      } else {
+        activeFlagFilters.add(flag);
+      }
+      const btn = document.querySelector(`#flag-filter-row .flag-pill[data-flag="${flag}"]`);
+      if (btn) btn.classList.toggle('active', activeFlagFilters.has(flag));
+      onTaskFilterChange();
+    }
+
     function onTaskFilterChange() {
       if (!parsedData) return;
       const streamVal = document.getElementById('stream-filter').value;
@@ -1305,9 +1471,21 @@
       for (let i = 0; i < parsedData.tasks.length; i++) {
         const t = parsedData.tasks[i];
         if (streamVal !== 'ALL' && String(t.streamIndex || 0) !== streamVal) continue;
+        if (activeFlagFilters.size > 0) {
+          const flags = getTaskFlags(t);
+          let matchesFlags = true;
+          for (const flag of activeFlagFilters) {
+            if (!flags[flag]) {
+              matchesFlags = false;
+              break;
+            }
+          }
+          if (!matchesFlags) continue;
+        }
         if (query) {
           const tidHex = toHex(t.header.tid, 4).toLowerCase();
-          if (!String(t.taskIndex).includes(query) && !tidHex.includes(query)) continue;
+          const dtidHex = t.header.dtid !== undefined ? toHex(t.header.dtid, 4).toLowerCase() : '';
+          if (!String(t.taskIndex).includes(query) && !tidHex.includes(query) && !dtidHex.includes(query)) continue;
         }
         filteredTaskIndices.push(i);
       }
@@ -1361,10 +1539,23 @@
 
         const label = `Task ${task.taskIndex} [TID: ${toHex(task.header.tid, 4)}]`;
         const cycles = `Cyc: ${task.header.exe_cycles}`;
+        const flags = getTaskFlags(task);
+        const badges = [];
+        if (flags.tde) {
+          const dtidTip = task.header.dtid !== undefined ? ` title="DTID=${toHex(task.header.dtid, 4)}"` : '';
+          badges.push(`<span class="mini-flag mini-flag-tde"${dtidTip}>TDE</span>`);
+        }
+        if (flags.publish) badges.push('<span class="mini-flag mini-flag-pub">PUB</span>');
+        if (flags.doubleRate) badges.push('<span class="mini-flag mini-flag-2x">2x</span>');
+        if (flags.fifo) badges.push('<span class="mini-flag mini-flag-fifo">FIFO</span>');
+        if (flags.prefetchDma) badges.push('<span class="mini-flag mini-flag-pf">PF</span>');
 
         item.innerHTML = `
-          <span class="task-title">${label}</span>
-          <span class="task-meta">${cycles}</span>
+          <div class="task-item-row">
+            <span class="task-title">${label}</span>
+            <span class="task-meta">${cycles}</span>
+          </div>
+          ${badges.length ? `<div class="task-item-badges">${badges.join('')}</div>` : ''}
         `;
         listEl.appendChild(item);
       }
@@ -1526,7 +1717,10 @@
       }
       if (dec.tileDma?.Src1DoubleRate) modeFlags.push('TDMA.Src1[DoubleRate]');
       if (dec.tileDma?.Src2DoubleRate) modeFlags.push('TDMA.Src2[DoubleRate]');
-      document.getElementById('val-dma-modeflags').innerText = modeFlags.length ? modeFlags.join(' ') : 'Standard';
+      const dmaModeEl = document.getElementById('val-dma-modeflags');
+      dmaModeEl.innerText = modeFlags.length ? modeFlags.join(' ') : 'Standard';
+      dmaModeEl.classList.remove('flag-on', 'flag-warn', 'flag-off');
+      dmaModeEl.classList.add(modeFlags.length ? 'flag-on' : 'flag-off');
       if (dec.cacheDma) {
         const cd = dec.cacheDma;
         document.getElementById('val-cachedma-ctrl').innerText = `En=${cd.enable} Flush=${cd.flush} Sync=${cd.taskSync} ET=0x${cd.et.toString(16)} FL=${cd.fl}`;
@@ -1563,19 +1757,46 @@
       }
 
       // Update Universal Headers Detail list
+      const setFlagText = (id, text, stateClass) => {
+        const el = document.getElementById(id);
+        el.innerText = text;
+        el.classList.remove('flag-on', 'flag-warn', 'flag-off');
+        if (stateClass) el.classList.add(stateClass);
+      };
+      const subtype = task.cpusubtype !== undefined ? task.cpusubtype : parsedData.header.cpusubtype;
+      const isH14H15 = subtype === 5 || subtype === 6;
+      document.getElementById('lbl-td-liveouts').innerText = isH14H15 ? 'Live Outs (Hdr[6])' : 'Live Outs (Hdr[7])';
+      document.getElementById('lbl-td-dtid').innerText = isH14H15 ? 'Dependent Task ID (DTID, Hdr[8])' : 'Dependent Task ID (DTID, Hdr[9])';
+
       document.getElementById('val-td-tid').innerText = toHex(task.header.tid, 4);
       document.getElementById('val-td-stream').innerText = task.streamIndex !== undefined ? task.streamIndex : 0;
       document.getElementById('val-td-words').innerText = task.header.task_size;
-      document.getElementById('val-td-dramlog').innerText = task.header.dram_log_events !== undefined ? toHex(task.header.dram_log_events, 6) : "N/A";
-      document.getElementById('val-td-liveouts').innerText = task.header.live_outs !== undefined ? toHex(task.header.live_outs, 8) : "N/A";
-      document.getElementById('val-td-tsr').innerText = task.header.tsr !== undefined ? task.header.tsr : "N/A";
-      document.getElementById('val-td-tde').innerText = task.header.tde !== undefined ? task.header.tde : "N/A";
-      document.getElementById('val-td-dtid').innerText = task.header.dtid !== undefined ? toHex(task.header.dtid, 4) : "N/A";
-      document.getElementById('val-td-prefetchdma').innerText = task.header.prefetch_dma_en !== undefined ? task.header.prefetch_dma_en : "N/A";
-      document.getElementById('val-td-traceen').innerText = task.header.trace_en !== undefined ? task.header.trace_en : "N/A";
-      document.getElementById('val-td-ldtid').innerText = task.header.ldtid_rdtid_en !== undefined ? task.header.ldtid_rdtid_en : "N/A";
-      document.getElementById('val-td-publish').innerText = task.header.publish !== undefined ? task.header.publish : "N/A";
-      document.getElementById('val-td-ene').innerText = task.header.ene !== undefined ? task.header.ene : "N/A";
+      setFlagText(
+        'val-td-dramlog',
+        isH14H15 ? 'N/A (H14/H15)' : (task.header.dram_log_events !== undefined ? toHex(task.header.dram_log_events, 6) : 'N/A'),
+        isH14H15 ? 'flag-off' : (task.header.dram_log_events ? 'flag-on' : 'flag-off')
+      );
+      setFlagText(
+        'val-td-liveouts',
+        task.header.live_outs !== undefined ? toHex(task.header.live_outs, 8) : 'N/A',
+        task.header.live_outs > 0 ? 'flag-on' : 'flag-off'
+      );
+      setFlagText('val-td-tsr', task.header.tsr !== undefined ? task.header.tsr : 'N/A', task.header.tsr === 1 ? 'flag-on' : 'flag-off');
+      setFlagText('val-td-tde', task.header.tde !== undefined ? task.header.tde : 'N/A', task.header.tde === 1 ? 'flag-warn' : 'flag-off');
+      setFlagText(
+        'val-td-dtid',
+        task.header.dtid !== undefined ? toHex(task.header.dtid, 4) : 'N/A',
+        (task.header.tde === 1 && task.header.dtid !== undefined) ? 'flag-warn' : 'flag-off'
+      );
+      setFlagText('val-td-prefetchdma', task.header.prefetch_dma_en !== undefined ? task.header.prefetch_dma_en : 'N/A', task.header.prefetch_dma_en === 1 ? 'flag-on' : 'flag-off');
+      setFlagText('val-td-traceen', task.header.trace_en !== undefined ? task.header.trace_en : 'N/A', task.header.trace_en === 1 ? 'flag-on' : 'flag-off');
+      setFlagText('val-td-ldtid', task.header.ldtid_rdtid_en !== undefined ? task.header.ldtid_rdtid_en : 'N/A', task.header.ldtid_rdtid_en === 1 ? 'flag-on' : 'flag-off');
+      setFlagText('val-td-publish', task.header.publish !== undefined ? task.header.publish : 'N/A', task.header.publish === 1 ? 'flag-on' : 'flag-off');
+      setFlagText(
+        'val-td-ene',
+        task.header.ene !== undefined ? task.header.ene : 'N/A',
+        task.header.ene === 1 ? 'flag-on' : (task.header.ene === 0 ? 'flag-warn' : 'flag-off')
+      );
 
       // Populate Registers Table
       populateRegistersTable(task.activeRegisters);

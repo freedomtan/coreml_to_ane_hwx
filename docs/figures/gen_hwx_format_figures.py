@@ -298,7 +298,7 @@ def gen_container_and_tasks():
     # Horizontal task stream ribbon
     ry, rh = 6.38, 0.88
     stream_segs = [
-        (6.75, 1.25, "SecHdr\n16 B\n(0x00..0x0F)\nsig = 0x1", AMBER_LIGHT, AMBER),
+        (6.75, 1.25, "SecHdr\n16 B (H14+)\n(0x00..0x0F)\nsig = 0x1", AMBER_LIGHT, AMBER),
         (8.05, 1.65, "Task 0\nHdr + Stream\n(task_size × 4 B)", ORANGE_LIGHT, ORANGE),
         (9.75, 0.90, "0-Pad\n16 B\n(skip!)", GRAY_BG, "#6B7280"),
         (10.70, 1.85, "Task 1\nHdr + Stream\n(16 B aligned)", BLUE_LIGHT, BLUE),
@@ -310,7 +310,7 @@ def gen_container_and_tasks():
         rect_bl(ax, sx, ry, sw, rh, text=txt, fc=fc, ec=ec, lw=1.25, fs=7.0,
                 fw="bold" if "Task" in txt or "SecHdr" in txt else "normal",
                 tc=BLACK if "Pad" not in txt else GRAY_TEXT, ls=ls)
-    ax.text(8.05, ry - 0.15, "offset 0x10 (tasks start)", ha="left", va="top",
+    ax.text(8.05, ry - 0.15, "offset 0x10 (H14+ tasks)", ha="left", va="top",
             fontsize=6.7, color=ORANGE_TEXT, fontweight="bold", family=MONO)
     ax.text(10.20, ry + rh + 0.11, "task_size == 0 → off += 16", ha="center", va="bottom",
             fontsize=6.7, color=GRAY_TEXT, family=MONO)
@@ -560,7 +560,7 @@ def gen_hardware_blocks_and_map():
          "Common Block (0x0000)  —  Shapes, ChannelCfg, ConvCfg, MacCfg (task_type / wino1d)",
          fc=ORANGE_LIGHT, ec=ORANGE, lw=1.4, fs=7.55, fw="bold", tc=ORANGE_TEXT, r=0.07)
     rbox(ax, 12.40, 8.22, 4.15, 0.56,
-         "CacheDMA / Telemetry (0x5900)\nH16+ only  ·  sync, ET, FL, backoff",
+         "CacheDMA / Telemetry (0x5900)\nH15+ only  ·  sync, ET, FL, backoff",
          fc=PURPLE_LIGHT, ec=PURPLE, lw=1.35, fs=7.2, fw="bold", tc=PURPLE, r=0.07, linespacing=1.25)
 
     # Subtle vertical control ticks down
@@ -657,7 +657,7 @@ def gen_hardware_blocks_and_map():
          ["0x0000", "0x0500", "0x0900", "0x0D00", "0x1100", "0x1500", "0x1900", "N/A"],
          "old window", AMBER_LIGHT, AMBER),
         ("H15\n(sub 6, ISA 8)",
-         ["0x0000", "0x4100", "0x4500", "0x4900", "0x4D00", "0x5100", "0x5500", "N/A"],
+         ["0x0000", "0x4100", "0x4500", "0x4900", "0x4D00", "0x5100", "0x5500", "0x5900"],
          "modern window", TEAL_LIGHT, TEAL),
         ("H16 – H19\n(sub 7–11, ISA 17–24)",
          ["0x0000", "0x4100", "0x4500", "0x4900", "0x4D00", "0x5100", "0x5500", "0x5900"],
@@ -691,7 +691,7 @@ def gen_hardware_blocks_and_map():
     # Bottom takeaway note (2 wrapped lines with clear margin below H16-H19 row)
     rbox(ax, 7.7, 0.78, 13.9, 0.68,
          "* H13 KernelDMA sits at byte 0x1F800 (word 0x7E00) → virtual register file must be ≥ 0x20000 words.\n"
-         "Only H14 uses 0x0500…0x1900; H15 already shares 0x4100…0x5500 with H16–H19.   Earlier docs wrongly cited ZinAneTd offsets (0x0140/0x0240/0x0340).",
+         "Only H14 uses 0x0500…0x1900; H15 already shares 0x4100…0x5900 (incl. CacheDMA) with H16–H19.   Earlier docs wrongly cited ZinAneTd offsets (0x0140/0x0240/0x0340).",
          fc=AMBER_LIGHT, ec=AMBER, lw=1.15, fs=7.05, tc="#78350F", r=0.06, linespacing=1.42)
 
     save_fig(fig, "hwx_hardware_blocks_and_map")
